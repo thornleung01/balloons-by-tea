@@ -40,6 +40,9 @@ let ordersAllCache = [];
 // null = not checked yet; then true/false. See detectOrdersSchema().
 let ordersSchemaV2 = null;
 let ordersHasAdminNotes = null;
+// null unknown, then true/false: supabase-migrations/80-payments.sql
+// (payment_reference, quote_sent_at). See js/admin-payments.js.
+let ordersHasPaymentRef = null;
 // Bumped on every list fetch so a slow, older response can't overwrite a
 // newer one (fast typing in the search box).
 let ordersFetchSeq = 0;
@@ -161,7 +164,9 @@ function orderStatusErrorMessage(error, status) {
    summary as "Ref: AUR-XXXXXX\n...". "" for orders placed before refs
    existed. */
 function orderRef(order) {
-  const m = /^\s*Ref:\s*(AUR-[A-Z0-9]+)/i.exec(order.summary || "");
+  // Payments migration (80-payments.sql): the short e-transfer reference wins.
+  if (order && order.payment_reference) return String(order.payment_reference).toUpperCase();
+  const m =/^\s*Ref:\s*(AUR-[A-Z0-9]+)/i.exec(order.summary || "");
   return m ? m[1].toUpperCase() : "";
 }
 
@@ -310,12 +315,17 @@ function patchLoadedOrder(id, changes) {
    older admin_notes column) exist, with two tiny probes. An unrelated
    failure (offline) leaves it unknown so the next refresh tries again. */
 async function detectOrdersSchema() {
-  if (ordersSchemaV2 !== null && ordersHasAdminNotes !== null) return;
+  if (ordersSchemaV2 !== null && ordersHasAdminNotes !== null && ordersHasPaymentRef !== null) return;
   const client = getSupabaseClient();
-  const [v2, notes] = await Promise.all([
+  const [v2, notes, payRef] = await Promise.all([
     ordersSchemaV2 === null ? client.from("orders").select("payment_status,event_on,items").limit(1) : Promise.resolve(null),
-    ordersHasAdminNotes === null ? client.from("orders").select("admin_notes").limit(1) : Promise.resolve(null)
+    ordersHasAdminNotes === null ? client.from("orders").select("admin_notes").limit(1) : Promise.resolve(null),
+    ordersHasPaymentRef === null ? client.from("orders").select("payment_reference,quote_sent_at").limit(1) : Promise.resolve(null)
   ]);
+  if (payRef) {
+    if (!payRef.error) ordersHasPaymentRef = true;
+    else if (isMissingColumnError(payRef.error)) ordersHasPaymentRef = false;
+  }
   if (v2) {
     if (!v2.error) ordersSchemaV2 = true;
     else if (isMissingColumnError(v2.error)) ordersSchemaV2 = false;
@@ -338,6 +348,9 @@ function renderOrdersNotices() {
   const parts = [];
   if (ordersSchemaV2 === false) {
     parts.push(`<p class="orders-notice">Payments, the Quoted status, real event dates for the calendar and the order timeline ${escapeHtml(ORDERS_V2_HINT)}. Everything else works as before.</p>`);
+  }
+  if (ordersSchemaV2 && ordersHasPaymentRef === false) {
+    parts.push(`<p class="orders-notice">Payment references, the "Awaiting payment" view and quote reminders need supabase-migrations/80-payments.sql, ${escapeHtml(ORDERS_SQL_HINT)}. Recording payments works without it.</p>`);
   }
   ordersNewOrderNotices.forEach((n) => {
     parts.push(`<p class="orders-notice orders-notice-new">New order from <strong>${escapeHtml(n.name || "a customer")}</strong>
@@ -369,8 +382,12 @@ function applyOrderFilters(query, { skipStatus = false, skipPayment = false } = 
   if (!skipPayment && ordersSchemaV2 && ordersPaymentFilter !== "all") q = applyPaymentFilter(q, ordersPaymentFilter);
   const columns = ["name", "phone", "email", "address", "notes", "summary"];
   if (ordersHasAdminNotes) columns.push("admin_notes");
+  if (ordersHasPaymentRef) columns.push("payment_reference");
   orderSearchWords().forEach((word) => {
     const ors = columns.map((c) => `${c}.ilike.%${word}%`);
+    // "BT7K3Q9" / "bt.7k3q9" should find the reference "BT-7K3Q9".
+    const refWord = ordersHasPaymentRef && /^bt[-_.]?([a-z0-9]{3,6})$/.exec(word);
+    if (refWord) ors.push(`payment_reference.ilike.%BT-${refWord[1]}%`);
     // "4165551234" should find "(416) 555-1234": match the digits in order
     // with anything between them.
     const digits = word.replace(/\D/g, "");
@@ -392,10 +409,21 @@ function applyPaymentFilter(query, filter) {
   if (filter === "balance_due") {
     return query.in("payment_status", ["unpaid", "deposit_paid"]).neq("status", "cancelled").gt("total_amount", 0);
   }
+  // Events within 14 days (or up to 14 days past) that still owe money; see
+  // js/admin-payments.js.
+  if (filter === "awaiting") {
+    const today = ordersTodayIso();
+    const shift = (n) => { const d = new Date(today + "T00:00:00"); d.setDate(d.getDate() + n); return ordersLocalIso(d); };
+    return query.in("payment_status", ["unpaid", "deposit_paid"]).neq("status", "cancelled").gt("total_amount", 0)
+      .gte("event_on", shift(-14)).lte("event_on", shift(14));
+  }
   return query.eq("payment_status", filter);
 }
 
 function applyOrderSort(query) {
+  if (ordersSchemaV2 && ordersPaymentFilter === "awaiting") {
+    return query.order("event_on", { ascending: true, nullsFirst: false }).order("created_at", { ascending: false });
+  }
   if (ordersSortMode === "oldest") return query.order("created_at", { ascending: true });
   if (ordersSortMode === "event") {
     const col = ordersSchemaV2 ? "event_on" : "event_date";
@@ -422,7 +450,7 @@ async function refreshOrderCounts() {
   const client = getSupabaseClient();
   const head = () => client.from("orders").select("id", { count: "exact", head: true });
   const statusKeys = ["all", ...ORDER_STATUSES];
-  const payKeys = ordersSchemaV2 ? ["balance_due", "unpaid", "deposit_paid", "paid"] : [];
+  const payKeys = ordersSchemaV2 ? ["balance_due", "awaiting", "unpaid", "deposit_paid", "paid"] : [];
   const results = await Promise.all([
     ...statusKeys.map((s) => (s === "all" ? head() : head().eq("status", s))),
     ...payKeys.map((p) => applyPaymentFilter(head(), p))
@@ -467,6 +495,11 @@ async function refreshOrderList(opts) {
   let { data, error, count } = await runOrdersPageQuery();
   if (error && ordersHasAdminNotes && isMissingColumnError(error, "admin_notes")) {
     ordersHasAdminNotes = false;
+    ({ data, error, count } = await runOrdersPageQuery());
+  }
+  if (error && ordersHasPaymentRef && isMissingColumnError(error, "payment_reference")) {
+    ordersHasPaymentRef = false;
+    renderOrdersNotices();
     ({ data, error, count } = await runOrdersPageQuery());
   }
   if (seq !== ordersFetchSeq) return;
@@ -664,8 +697,8 @@ function renderOrderList() {
           </span>
         </span>
       </button>
-      <span class="order-row-pills">${orderStatusPill(status)}${orderPaymentPill(order)}${orderBalancePill(order)}</span>
-      ${total ? `<span class="order-row-total" title="${escapeHtml(total)}">${escapeHtml(total)}</span>` : `<span class="order-row-total is-empty" aria-label="No total"><span aria-hidden="true">&ndash;</span></span>`}
+      <span class="order-row-pills">${orderStatusPill(status)}${orderPaymentPill(order)}${orderBalancePill(order)}${window.AdminPayments ? window.AdminPayments.rowExtras(order) : ""}</span>
+      ${total ? `<span class="order-row-total" title="${escapeHtml(total)}">${escapeHtml(total)}</span>` : `<span class="order-row-total is-empty">No total yet</span>`}
     </div>`;
   }).join("");
 
@@ -858,7 +891,10 @@ function describeOrderEvent(ev) {
   const to = ev.to_value || "";
   switch (ev.kind) {
     case "status": return `Status: ${orderStatusLabel(from)} → ${orderStatusLabel(to)}`;
-    case "payment": return `Payment: ${orderPaymentLabel(from)} → ${orderPaymentLabel(to)}`;
+    case "payment":
+      // Recorded payments (js/admin-payments.js) share this kind with the database's status-change rows.
+      if (window.AdminPaymentsCore && window.AdminPaymentsCore.isPaymentEvent(ev)) return window.AdminPaymentsCore.describePaymentEvent(ev);
+      return `Payment: ${orderPaymentLabel(from)} → ${orderPaymentLabel(to)}`;
     case "amount_paid": return `Amount paid: ${formatOrderMoney(from) || ORDERS_CURRENCY + "0"} → ${formatOrderMoney(to) || ORDERS_CURRENCY + "0"}`;
     case "message": {
       const label = window.AdminOrderMessages ? window.AdminOrderMessages.templateLabel(to) : to;
@@ -892,7 +928,7 @@ async function loadOrderTimeline(order) {
   orderEventsAvailable = true;
   const rows = (data || []).map((ev) => {
     const who = ev.actor_email && ev.actor_email !== "system" ? ` · ${escapeHtml(ev.actor_email)}` : "";
-    const note = ev.kind === "message" && ev.note ? `<span class="order-timeline-note">${escapeHtml(ev.note)}</span>` : "";
+    const note = (ev.kind === "message" || ev.kind === "payment") && ev.note ?`<span class="order-timeline-note">${escapeHtml(ev.note)}</span>` : "";
     return `<li><span class="order-timeline-what">${escapeHtml(describeOrderEvent(ev))}</span>${note}<span class="order-timeline-when">${escapeHtml(formatOrderDate(ev.created_at))}${who}</span></li>`;
   }).join("");
   el.innerHTML = `<ul class="order-timeline">${rows}${placed}</ul>`;
@@ -1104,10 +1140,7 @@ function renderOrderDrawer() {
           ${ORDER_PAYMENT_STATUSES.map((p) => `<option value="${p}" ${p === (order.payment_status || "unpaid") ? "selected" : ""}>${escapeHtml(orderPaymentLabel(p))}</option>`).join("")}
         </select>
       </label>
-      <div class="order-quick-pay" role="group" aria-label="Quick payment">
-        <button type="button" class="orders-export-btn" data-pay-quick="deposit" title="Sets Paid so far to the deposit and saves">Deposit received</button>
-        <button type="button" class="orders-export-btn" data-pay-quick="full" title="Sets Paid so far to the total and saves">Paid in full</button>
-      </div>
+      <p class="field-note">To log money as it arrives, use "Record payment" below. Use this form to correct the figures.</p>
       <div class="order-drawer-actions">
         <button type="button" class="btn btn-primary order-drawer-save" id="odSavePayment">Save payment</button>
         <span class="form-status" id="odPaymentStatus" role="status" aria-live="polite"></span>
@@ -1167,6 +1200,8 @@ function renderOrderDrawer() {
 
     ${paymentHtml}
 
+    ${v2 && window.AdminPayments ? `<section class="order-drawer-section" id="orderDrawerRecordPay"><h3>Record payment</h3></section>` : ""}
+
     <section class="order-drawer-section" id="orderDrawerMessages">
       <h3>Send a message</h3>
     </section>
@@ -1221,6 +1256,8 @@ function renderOrderDrawer() {
     if (await handleDeleteOrder(id)) closeOrderDrawer(true);
   });
   if (v2) wireOrderDrawerEditors(order);
+  const recordSec = document.getElementById("orderDrawerRecordPay");
+  if (recordSec) window.AdminPayments.buildPanel(recordSec, order);
   loadOrderTimeline(order);
 }
 
@@ -1229,7 +1266,7 @@ function updateDrawerBalance() {
   if (!out) return;
   const total = orderAmountNumber(document.getElementById("odTotal").value);
   const paid = orderAmountNumber(document.getElementById("odPaid").value) || 0;
-  out.textContent = total === null ? "Not set" : formatOrderMoney(Math.max(0, total - paid)) || ORDERS_CURRENCY + "0";
+  out.textContent = total === null ? "No total yet" : formatOrderMoney(Math.max(0, total - paid)) || ORDERS_CURRENCY + "0";
 }
 
 function wireOrderDrawerEditors(order) {
@@ -1245,36 +1282,6 @@ function wireOrderDrawerEditors(order) {
   ["odTotal", "odPaid"].forEach((fid) => document.getElementById(fid).addEventListener("input", updateDrawerBalance));
   updateDrawerBalance();
 
-  document.querySelectorAll("#orderDrawerPayment [data-pay-quick]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const totalEl = document.getElementById("odTotal");
-      const depositEl = document.getElementById("odDeposit");
-      const paidEl = document.getElementById("odPaid");
-      const statusEl = document.getElementById("odPayStatus");
-      const statusOut = document.getElementById("odPaymentStatus");
-      if (btn.dataset.payQuick === "deposit") {
-        if (orderAmountNumber(depositEl.value) === null) {
-          statusOut.textContent = "Enter the deposit amount first.";
-          statusOut.className = "form-status error";
-          depositEl.focus();
-          return;
-        }
-        paidEl.value = depositEl.value;
-        statusEl.value = "deposit_paid";
-      } else {
-        if (orderAmountNumber(totalEl.value) === null) {
-          statusOut.textContent = "Enter the order total first.";
-          statusOut.className = "form-status error";
-          totalEl.focus();
-          return;
-        }
-        paidEl.value = totalEl.value;
-        statusEl.value = "paid";
-      }
-      updateDrawerBalance();
-      saveOrderPayment(id);
-    });
-  });
   document.getElementById("odSavePayment").addEventListener("click", () => saveOrderPayment(id));
   document.getElementById("odSaveEvent").addEventListener("click", () => saveOrderEventDetails(id));
 }
@@ -1914,7 +1921,7 @@ function setOrdersView(view) {
    | 'paid') and syncs the pills. Called by the Overview deep links; the
    caller (the tab's onEnter) does the refresh, otherwise pass refresh=true. */
 window.setOrdersPaymentFilter = function (value, refresh) {
-  const v = ["all", "balance_due", "unpaid", "deposit_paid", "paid"].includes(value) ? value : "all";
+  const v = ["all", "balance_due", "awaiting", "unpaid", "deposit_paid", "paid"].includes(value) ? value : "all";
   ordersPaymentFilter = v;
   setOrderChipActive("#ordersPaymentFilter", "payment", v);
   if (refresh) resetOrdersPagingAndRefresh();

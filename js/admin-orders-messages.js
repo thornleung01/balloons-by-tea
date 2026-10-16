@@ -43,10 +43,28 @@
       text: "Hi {name}, thank you so much for choosing {business}! We hope you loved your balloons.\n\nIf you have a minute, a quick review would mean the world to us. Photos from the day are always welcome too!"
     }
   ];
+  // Payments migration area (js/admin-payments.js): payment instructions and
+  // the quote follow-up reminder reuse the same send flow.
+  TEMPLATES.push(
+    {
+      key: "payment",
+      label: "Payment instructions",
+      subject: "Payment details for your order {ref}",
+      text: "Hi {name}! Here is how to pay for your balloons from {business}.\n\nSend {amount} by e-transfer to {etransfer_email}.\nPlease put this reference in the e-transfer message: {reference}\n\nOrder total: {total}\nBalance after this payment: {balance_after}\n\nThank you! Let us know once it is sent."
+    },
+    {
+      key: "followup",
+      label: "Quote follow-up",
+      subject: "Checking in on your balloon quote",
+      text: "Hi {name}! Just checking in on the quote we sent for {date} ({total}). Do you have any questions, or would you like anything changed?\n\nWe'd love to hold your date. Just reply here and we'll take care of the rest."
+    }
+  );
   const BUSINESS_KEY = "msg_business_name";
   const DEFAULT_BUSINESS = "Balloons by Tea";
   const settingKey = (key) => `msg_template_${key}`;
   const ALL_KEYS = [BUSINESS_KEY, ...TEMPLATES.map((t) => settingKey(t.key))];
+  // Read-only here: edited in Settings, Payments (js/admin-payments-settings.js).
+  const PAYMENT_SETTING_KEYS = ["payment_etransfer_email", "payment_instructions"];
 
   // Chips in the template editor (insert at the cursor).
   const PLACEHOLDERS = [
@@ -59,7 +77,11 @@
     { key: "deposit", hint: "Deposit amount" },
     { key: "balance", hint: "Balance still due" },
     { key: "ref", hint: "Order reference" },
-    { key: "business", hint: "Your business name" }
+    { key: "business", hint: "Your business name" },
+    { key: "reference", hint: "E-transfer payment reference, like BT-7K3Q9" },
+    { key: "amount", hint: "Amount to pay now (deposit, or the balance)" },
+    { key: "etransfer_email", hint: "Your e-transfer email (Settings, Payments)" },
+    { key: "balance_after", hint: "Balance left after paying the amount" }
   ];
 
   // A made-up order for the editor's live preview.
@@ -71,8 +93,16 @@
       event_on: ordersLocalIso(d), event_time: "14:00",
       items: [{ name: "Pastel balloon arch", qty: 1 }, { name: "Number balloons", qty: 2 }],
       total_amount: 240, deposit_amount: 60, amount_paid: 60,
-      summary: "Ref: AUR-SAMPLE"
+      summary: "Ref: AUR-SAMPLE", payment_reference: "BT-7K3Q9"
     };
+  }
+
+  // { id, key }: the next drawer opened for this order starts on this template.
+  let requestedTemplate = null;
+  function requestTemplate(orderId, key) { requestedTemplate = { id: orderId, key }; }
+  function chooseTemplate(key) {
+    const sec = document.getElementById("orderDrawerMessages");
+    if (sec && sec._msgChoose) sec._msgChoose(key);
   }
 
   let saved = null; // key -> value from site_settings, once loaded
@@ -81,7 +111,7 @@
   function loadSaved(force) {
     if (saved && !force) return Promise.resolve(saved);
     if (loading && !force) return loading;
-    loading = getSupabaseClient().from("site_settings").select("key,value").in("key", ALL_KEYS).then(({ data, error }) => {
+    loading = getSupabaseClient().from("site_settings").select("key,value").in("key", [...ALL_KEYS, ...PAYMENT_SETTING_KEYS]).then(({ data, error }) => {
       loading = null;
       const map = {};
       if (!error) (data || []).forEach((r) => { map[r.key] = r.value == null ? "" : String(r.value); });
@@ -98,7 +128,11 @@
   function templateText(key) {
     const t = TEMPLATES.find((x) => x.key === key);
     const custom = saved && saved[settingKey(key)];
-    return custom && custom.trim() ? custom : (t ? t.text : "");
+    if (custom && custom.trim()) return custom;
+    // "Payment instructions" can be written once in Settings, Payments.
+    const instructions = key === "payment" && saved && saved.payment_instructions;
+    if (instructions && instructions.trim()) return instructions;
+    return t ? t.text : "";
   }
 
   function businessName() {
@@ -119,6 +153,8 @@
     const balance = orderBalance(order);
     const deposit = orderAmountNumber(order.deposit_amount);
     const fullName = String(order.name || "").trim();
+    const core = window.AdminPaymentsCore;
+    const dueNow = core ? core.amountDueNowCents(order) : null;
     const values = {
       name: fullName.split(/\s+/)[0] || "there",
       full_name: fullName || "there",
@@ -129,7 +165,11 @@
       deposit: deposit !== null ? formatOrderMoney(deposit) : "to be confirmed",
       balance: balance !== null ? formatOrderMoney(balance) || ORDERS_CURRENCY + "0" : "to be confirmed",
       ref: orderRef(order) || "",
-      business: businessName()
+      business: businessName(),
+      reference: order.payment_reference || orderRef(order) || "your order reference",
+      amount: dueNow !== null ? formatOrderMoney(dueNow / 100) || ORDERS_CURRENCY + "0" : "the amount we agreed",
+      etransfer_email: (saved && String(saved.payment_etransfer_email || "").trim()) || "our e-transfer email",
+      balance_after: dueNow !== null && balance !== null ? formatOrderMoney(Math.max(0, balance - dueNow / 100)) || ORDERS_CURRENCY + "0" : "to be confirmed"
     };
     return String(text || "")
       .replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(values, k) ? values[k] : m))
@@ -205,9 +245,21 @@
       edited = false;
     };
     textarea.addEventListener("input", () => { edited = true; });
-    select.value = suggestedTemplate(order);
+    const requested = requestedTemplate && String(requestedTemplate.id) === String(order.id) ? requestedTemplate.key : "";
+    requestedTemplate = null;
+    select.value = requested || suggestedTemplate(order);
     textarea.value = "Loading...";
     loadSaved().then(fill);
+    // Lets other panels ("Send payment instructions") pick a template and
+    // bring the message box into view.
+    section._msgChoose = (key) => {
+      if (!TEMPLATES.some((t) => t.key === key)) return;
+      select.value = key;
+      fill();
+      wrap.scrollIntoView({ block: "center", behavior: "smooth" });
+      textarea.focus({ preventScroll: true });
+    };
+    if (requested) setTimeout(() => section._msgChoose && section._msgChoose(requested), 400);
     select.addEventListener("change", async () => {
       if (edited && !(await adminConfirm({ title: "Replace your edited message?", message: "Replace your edited message with this template? Your changes to the message will be lost.", confirmLabel: "Replace message", danger: true }))) return;
       fill();
@@ -360,5 +412,5 @@
 
   registerAdminDirtyCheck(editorDirty);
 
-  window.AdminOrderMessages = { buildPanel, renderEditor, templateLabel, fillTemplate, _TEMPLATES: TEMPLATES };
+  window.AdminOrderMessages = { buildPanel, renderEditor, templateLabel, fillTemplate, requestTemplate, chooseTemplate, loadSettings: loadSaved, _TEMPLATES: TEMPLATES };
 })();
