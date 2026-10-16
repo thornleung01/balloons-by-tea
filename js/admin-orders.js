@@ -1178,6 +1178,10 @@ function renderOrderDrawer() {
 
     ${paymentHtml}
 
+    <section class="order-drawer-section" id="orderDrawerLink">
+      <h3>Customer link</h3>
+    </section>
+
     <section class="order-drawer-section" id="orderDrawerMessages">
       <h3>Send a message</h3>
     </section>
@@ -1210,6 +1214,7 @@ function renderOrderDrawer() {
     loadOrderAttachmentThumbs(sec);
   }
   document.getElementById("orderDrawerNotes").appendChild(buildOrderAdminNotes(order));
+  buildOrderLinkSection(order);
   const msgSec = document.getElementById("orderDrawerMessages");
   if (window.AdminOrderMessages) window.AdminOrderMessages.buildPanel(msgSec, order);
   else msgSec.hidden = true;
@@ -1233,6 +1238,109 @@ function renderOrderDrawer() {
   });
   if (v2) wireOrderDrawerEditors(order);
   loadOrderTimeline(order);
+}
+
+/* ----- Customer link (order.html?t=<token>) -----
+   supabase-migrations/100-order-link.sql adds orders.public_token and
+   public_token_revoked. The link works only while a token exists and is not
+   revoked. Staff can create a missing link; only an owner can revoke or
+   restore one (the database enforces this too). */
+
+/* The customer's link for an order, or "" when it has none (or it's revoked). */
+function adminOrderLinkUrl(order) {
+  if (!order || !order.public_token || order.public_token_revoked) return "";
+  return new URL(`order.html?t=${encodeURIComponent(order.public_token)}`, location.href).href;
+}
+
+function orderLinkIsOwner() {
+  return typeof window.getAdminRole !== "function" || window.getAdminRole() === "owner";
+}
+
+function buildOrderLinkSection(order) {
+  const sec = document.getElementById("orderDrawerLink");
+  if (!sec) return;
+  sec.querySelectorAll(".order-link-body").forEach((el) => el.remove());
+  const body = document.createElement("div");
+  body.className = "order-link-body";
+  sec.appendChild(body);
+  const id = String(order.id);
+  const owner = orderLinkIsOwner();
+  const button = (label, key, extra) => `<button type="button" class="orders-export-btn" data-link-action="${key}"${extra || ""}>${label}</button>`;
+
+  if (!("public_token" in order)) {
+    body.innerHTML = `<p class="field-note">Customer links need the latest SQL: run supabase-migrations/100-order-link.sql, ${ORDERS_SQL_HINT}.</p>`;
+    return;
+  }
+  if (!order.public_token) {
+    body.innerHTML = `<p class="field-note">No link for this order. It was placed before customer links existed.</p>
+      <div class="order-msg-actions">${button("Create link", "create")}</div>`;
+  } else if (order.public_token_revoked) {
+    body.innerHTML = `<p class="field-note">This link is revoked. The customer sees "We couldn't find that order".${owner ? "" : " Only an owner can restore it."}</p>
+      <div class="order-msg-actions">${button("Restore link", "restore", owner ? "" : " disabled")}</div>`;
+  } else {
+    body.innerHTML = `<div class="order-link-url" id="orderLinkUrl"></div>
+      <div class="order-msg-actions" role="group" aria-label="Customer link">
+        ${button("Copy link", "copy")}${button("Open", "open")}${button("Revoke", "revoke", owner ? "" : ' disabled title="Only an owner can revoke a link"')}
+      </div>`;
+    body.querySelector("#orderLinkUrl").textContent = adminOrderLinkUrl(order);
+  }
+
+  body.querySelectorAll("[data-link-action]").forEach((btn) => {
+    btn.addEventListener("click", () => handleOrderLinkAction(id, btn.dataset.linkAction, btn));
+  });
+}
+
+async function handleOrderLinkAction(id, action, btn) {
+  const order = findLoadedOrder(id);
+  if (!order) return;
+  const url = adminOrderLinkUrl(order);
+  if (action === "copy") {
+    let ok = false;
+    try { await navigator.clipboard.writeText(url); ok = true; } catch (e) { ok = false; }
+    adminToast(ok ? "Link copied" : "Couldn't copy. Select the link and copy it by hand.", { kind: ok ? "success" : "error" });
+    return;
+  }
+  if (action === "open") {
+    window.open(url, "_blank", "noopener");
+    return;
+  }
+
+  let changes = null;
+  let note = "";
+  if (action === "create") {
+    const token = window.crypto && crypto.randomUUID ? crypto.randomUUID() : "";
+    if (!token) { adminToast("This browser can't make a secure link. Try another browser.", { kind: "error" }); return; }
+    changes = { public_token: token };
+    note = "Customer link created";
+  } else if (action === "revoke") {
+    if (!(await adminConfirm({ title: "Revoke this link?", message: "The customer will no longer be able to see this order from their link. You can restore it later.", confirmLabel: "Revoke link", danger: true }))) return;
+    changes = { public_token_revoked: true };
+    note = "Customer link revoked";
+  } else if (action === "restore") {
+    changes = { public_token_revoked: false };
+    note = "Customer link restored";
+  } else {
+    return;
+  }
+
+  btn.disabled = true;
+  let query = getSupabaseClient().from("orders").update(changes).eq("id", id);
+  // Creating never overwrites an existing link.
+  if (action === "create") query = query.is("public_token", null);
+  const { data, error } = await query.select("id");
+  if (error || !data || !data.length) {
+    btn.disabled = false;
+    const owned = error && /order_link_owner_only/.test(error.message || "");
+    adminToast(owned ? "Only an owner can change a customer link." : "Couldn't update the link" + (error ? ": " + error.message : ". It may already have one."), { kind: "error" });
+    return;
+  }
+  patchLoadedOrder(id, changes);
+  logOrderEvent(order.id, { kind: "note", note });
+  adminToast(note, { kind: "success" });
+  // The message box uses the link ({link}), so redraw the whole panel
+  // unless there are unsaved edits in it.
+  if (orderDrawerDirty) buildOrderLinkSection(findLoadedOrder(id));
+  else renderOrderDrawer();
 }
 
 function updateDrawerBalance() {

@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="css/admin-tokens.css"/>
 <link rel="stylesheet" href="css/admin.css"/>
 <link rel="stylesheet" href="css/admin-orders.css"/>
+<link rel="stylesheet" href="css/admin-customers.css"/>
 <link rel="stylesheet" href="css/admin-analytics.css"/>
 <link rel="stylesheet" href="css/admin-content.css"/>
 <link rel="stylesheet" href="css/admin-shell.css"/>
@@ -21,6 +22,7 @@
 <link rel="stylesheet" href="css/admin-products.css"/>
 <link rel="stylesheet" href="css/admin-ui.css"/>
 <link rel="stylesheet" href="css/admin-checkout-rules.css"/>
+<link rel="stylesheet" href="css/admin-reviews.css"/>
 </head>
 <body class="admin-body">
 
@@ -396,6 +398,7 @@
       <div id="orderMessageTemplates"></div>
     </div>
 
+    <div id="customersPanel" class="admin-card" hidden></div>
     <div id="analyticsPanel" class="admin-card" hidden>
       <div class="orders-head an-head">
         <h2>Analytics</h2>
@@ -757,6 +760,9 @@
       <section class="backup-section" id="backupAdmin" data-settings-title="Backup"></section>
     </div>
 
+    <!-- Reviews: rendered by js/admin-reviews.js -->
+    <div id="reviewsPanel" class="admin-card" hidden></div>
+
     <!-- Activity log: rendered by js/admin-audit.js -->
     <div id="activityPanel" class="admin-card" hidden></div>
   </div>
@@ -799,6 +805,7 @@
 <script src="js/admin-orders-messages.js"></script>
 <script src="js/admin-orders-print.js"></script>
 <script src="js/admin-orders-calendar.js"></script>
+<script src="js/admin-customers.js"></script>
 <script src="js/admin-content-history.js"></script>
 <script src="js/admin-content-ui.js"></script>
 <script src="js/admin-content-alt.js"></script>
@@ -816,6 +823,8 @@
 <script src="js/admin-delivery-areas.js"></script>
 <script src="js/admin-checkout-rules.js"></script>
 <script src="js/admin-gallery.js"></script>
+<script src="js/admin-reviews.js"></script>
+<script src="js/admin-reviews-settings.js"></script>
 <script src="js/admin-overview.js"></script>
 </body>
 </html>

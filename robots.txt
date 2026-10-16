@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /admin.html
+Disallow: /order.html
 
 Sitemap: https://thornleung01.github.io/balloons-by-tea/sitemap.xml

@@ -19,21 +19,21 @@
   const PK_COLUMNS = {
     products: "id", collections: "id", nav_items: "id", faq_items: "id",
     site_settings: "key", gallery_items: "id", blocked_dates: "day",
-    delivery_areas: "fsa", layout_overrides: "id", orders: "id"
+    delivery_areas: "fsa", layout_overrides: "id", orders: "id", reviews: "id"
   };
 
   const TABLE_LABELS = {
     products: "Products", orders: "Orders", collections: "Categories",
     nav_items: "Nav", faq_items: "FAQ", site_settings: "Settings",
     gallery_items: "Gallery", blocked_dates: "Blocked dates",
-    delivery_areas: "Delivery areas", layout_overrides: "Page layout"
+    delivery_areas: "Delivery areas", layout_overrides: "Page layout", reviews: "Reviews"
   };
 
   const TABLE_NOUNS = {
     products: "product", orders: "order", collections: "category",
     nav_items: "nav link", faq_items: "FAQ question", site_settings: "setting",
     gallery_items: "gallery photo", blocked_dates: "blocked date",
-    delivery_areas: "delivery area", layout_overrides: "layout tweak"
+    delivery_areas: "delivery area", layout_overrides: "layout tweak", reviews: "review"
   };
 
   const KIND_LABEL = { insert: "Added", update: "Edited", delete: "Deleted" };

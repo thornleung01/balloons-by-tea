@@ -41,6 +41,8 @@
     { name: "order_events", orderBy: "id" },
     { name: "content_history", orderBy: "id" },
     { name: "photo_meta", orderBy: "url" },
+    // Reviews (110-reviews.sql): backed up; restore: false until admin_restore_rows() whitelists it.
+    { name: "reviews", orderBy: "id", restore: false },
     // Backed up for the record, but NEVER restored (restore: false): putting
     // role rows back could hand out admin access, and the activity log must
     // not be rewritable. admin_restore_rows() refuses both as well.

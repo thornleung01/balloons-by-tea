@@ -14,9 +14,12 @@
                              category pages)
     faq.html                 FAQPage
 
-  Deliberately NO AggregateRating/Review from the Google reviews widget:
-  Google treats reviews a business shows about itself as self-serving on
-  LocalBusiness/Organization markup, which risks a manual action.
+  AggregateRating/Review are added to the home page business node ONLY from
+  real, published reviews (admin Reviews tab, js/reviews.js) and only when
+  there are at least 3 rated ones. Nothing is added from placeholders or the
+  live Google widget, and nothing when the reviews section is hidden. Note
+  Google may treat reviews a business shows about itself as self-serving and
+  not show stars in search for them; the markup is accurate either way.
 */
 (function () {
   const SITE_URL = "https://thornleung01.github.io/balloons-by-tea/";
@@ -114,7 +117,42 @@
     if (sameAs.length) data.sameAs = sameAs;
     if (isRealValue(s.contact_phone)) data.telephone = cleanText(s.contact_phone);
     if (deliveryAreas) data.areaServed = deliveryAreas;
+    if (document.body.dataset.page === "home") addReviewMarkup(data);
     return data;
+  }
+
+  /* ----- Reviews (home page): real published reviews only ----- */
+  const MIN_REVIEWS_FOR_RATING = 3;
+  const MAX_REVIEW_NODES = 10;
+
+  function reviewDate(r) {
+    const d = String(r.reviewed_on || r.created_at || "").slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null;
+  }
+
+  function addReviewMarkup(data) {
+    const rated = (Array.isArray(window.SITE_REVIEWS) ? window.SITE_REVIEWS : [])
+      .filter((r) => r && Number(r.rating) >= 1 && Number(r.rating) <= 5 && cleanText(r.author_name) && cleanText(r.body));
+    if (rated.length < MIN_REVIEWS_FOR_RATING) return;
+    const average = rated.reduce((sum, r) => sum + Number(r.rating), 0) / rated.length;
+    data.aggregateRating = {
+      "@type": "AggregateRating",
+      ratingValue: Math.round(average * 10) / 10,
+      reviewCount: rated.length,
+      bestRating: 5,
+      worstRating: 1
+    };
+    data.review = rated.slice(0, MAX_REVIEW_NODES).map((r) => {
+      const node = {
+        "@type": "Review",
+        author: { "@type": "Person", name: cleanText(r.author_name) },
+        reviewRating: { "@type": "Rating", ratingValue: Number(r.rating), bestRating: 5, worstRating: 1 },
+        reviewBody: cleanText(r.body)
+      };
+      const date = reviewDate(r);
+      if (date) node.datePublished = date;
+      return node;
+    });
   }
 
   /* ----- Products (shop + category pages) ----- */
@@ -256,6 +294,7 @@
     // Live content replaces DOM (product grid, FAQ list, footer links)
     // once it loads; re-render after each burst of changes. Mutations in
     // <head> (including this script's own blocks) aren't observed.
+    document.addEventListener("aura:reviews", scheduleRender);
     new MutationObserver(scheduleRender).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["href"] });
     const page = document.body.dataset.page;
     if (page === "home" || page === "about") loadDeliveryAreas();
