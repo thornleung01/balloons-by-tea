@@ -52,7 +52,8 @@ const SETTINGS_IMAGE_KEYS = ["hero_image_url", "logo_url", "seo_og_image"];
 /* Everything this form manages: what a history snapshot holds and what a
    restore may write. Keys owned by other features (e.g. the Orders tab's
    msg_template_* rows) are deliberately not included. */
-const SETTINGS_MANAGED_KEYS = SETTINGS_KEYS.concat(SETTINGS_IMAGE_KEYS);
+// balloon_palette (Settings > Colours, js/admin-colours.js) is saved by its own panel but rides along in the history.
+const SETTINGS_MANAGED_KEYS = SETTINGS_KEYS.concat(SETTINGS_IMAGE_KEYS, ["balloon_palette"]);
 
 /* Values as last successfully loaded from the database (key -> value), or
    null if no load has succeeded yet. Save is disabled until it's set, and
@@ -544,7 +545,7 @@ function settingsFieldLabel(key) {
     const page = SEO_PAGES.find((p) => p.key === seo[1]);
     return `${page ? page.label : seo[1]} meta ${seo[2]}`;
   }
-  const fixed = { hero_image_url: "Hero image", logo_url: "Logo", seo_og_image: "Share image" };
+  const fixed = { hero_image_url: "Hero image", logo_url: "Logo", seo_og_image: "Share image", balloon_palette: "Balloon colours" };
   if (fixed[key]) return fixed[key];
   const label = document.querySelector(`label[for="s-${key}"]`);
   if (label) {
@@ -566,7 +567,8 @@ async function restoreSettingsSnapshot(snapshot) {
   const upserts = SETTINGS_MANAGED_KEYS
     .filter((key) => typeof snapshot[key] === "string" && snapshot[key] !== current[key])
     .map((key) => ({ key, value: snapshot[key] }));
-  const removals = SETTINGS_MANAGED_KEYS.filter((key) => !(key in snapshot) && key in current);
+  // The colour palette is never deleted by a restore (older versions simply didn't have one yet).
+  const removals = SETTINGS_MANAGED_KEYS.filter((key) => key !== "balloon_palette" && !(key in snapshot) && key in current);
   if (upserts.length) {
     const { error } = await mustAffect(client.from("site_settings").upsert(upserts, { onConflict: "key" }));
     if (error) throw error;
@@ -587,7 +589,8 @@ function describeSettingsDiff(snapshot, current) {
   SETTINGS_MANAGED_KEYS.forEach((key) => {
     const a = snapshot[key] || "";
     const b = current[key] || "";
-    if (a !== b) changes.push({ label: settingsFieldLabel(key), from: b, to: a, isImage: SETTINGS_IMAGE_KEYS.includes(key) });
+    const paletteText = (v) => { try { return `${JSON.parse(v || "[]").length} colours`; } catch (e) { return "colours"; } };
+    if (a !== b) changes.push({ label: settingsFieldLabel(key), from: key === "balloon_palette" ? paletteText(b) : b, to: key === "balloon_palette" ? paletteText(a) : a, isImage: SETTINGS_IMAGE_KEYS.includes(key) });
   });
   return changes;
 }

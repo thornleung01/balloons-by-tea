@@ -316,7 +316,11 @@ function pfReadExtras(basePrice) {
 function collectProductExtrasPayload(payload) {
   const { errors, values } = pfReadExtras(Number(payload.price) || 0);
   if (errors.length) return { error: errors[0] };
-  if (window.ProductColours) Object.assign(values, ProductColours.read());
+  if (window.ProductColours) {
+    const colours = ProductColours.read();
+    if (colours.error) return { error: colours.error };
+    Object.assign(values, colours.values);
+  }
   return { values };
 }
 
@@ -581,6 +585,7 @@ function pfPhotoPreviewUrl(entry) {
 function pfPreviewItem() {
   const price = toNumberOrNull(pfEl("f-price").value) || 0;
   const { values } = pfReadExtras(price);
+  if (window.ProductColours) { const c = ProductColours.read(); if (c.values) Object.assign(values, c.values); }
   const images = (typeof currentPhotoEntries !== "undefined" ? currentPhotoEntries : []).map(pfPhotoPreviewUrl);
   const item = {
     id: currentEditId ? "sb-" + currentEditId : "preview",
