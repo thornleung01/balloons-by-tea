@@ -453,6 +453,34 @@ async function ordersTriggers() {
   u = await aq(db, "stranger", "delete from public.orders returning id");
   ok(!u.error && u.rows.length === 0, "logged-in stranger cannot delete orders");
 
+  // ---- photos + notification, together with the new fields ----
+  const folder = "0f0f0f0f-1111-4222-8333-444444444444";
+  u = await aq(db, "anon", "select public.start_order_upload($1::uuid)", [folder]);
+  ok(!u.error, "anon start_order_upload(folder) works", u.error);
+  u = await aq(db, "anon", "insert into storage.objects (bucket_id, name) values ('order-uploads', $1)", [`pending/${folder}/0.jpg`]);
+  ok(!u.error, "anon may upload a photo into the folder it registered", u.error);
+  u = await aq(db, "anon", "insert into storage.objects (bucket_id, name) values ('order-uploads', $1)", ["pending/ffffffff-1111-4222-8333-444444444444/0.jpg"]);
+  ok(!!u.error, "anon may not upload into a folder it did not register");
+  u = await aq(db, "anon", "select count(*)::int n from storage.objects where bucket_id = 'order-uploads'");
+  ok(!u.error && u.rows[0].n === 0, "anon cannot list order photos");
+  u = await aq(db, "owner", "select count(*)::int n from storage.objects where bucket_id = 'order-uploads'");
+  ok(!u.error && u.rows[0].n === 1, "owner can see order photos");
+  u = await aq(db, "staff", "select count(*)::int n from storage.objects where bucket_id = 'order-uploads'");
+  ok(!u.error && u.rows[0].n === 1, "staff can see order photos (30-safety staff policy, like staff reading orders)");
+
+  u = await aq(db, "owner", "select public.set_notify_config('https://abc.supabase.co/functions/v1/notify-new-order', 'a-long-enough-secret-123')");
+  ok(!u.error && !/^error/.test(String(u.rows[0].set_notify_config)), "owner can configure notifications (Vault stubbed)", u.error || u.rows);
+  u = await aq(db, "anon", `insert into public.orders (kind, name, phone, email, event_on, items, colour_notes, attachments, public_token, payment_reference, status)
+    values ('checkout', 'With Photo', '1', 'p@example.com', current_date + 30, $1::jsonb, 'blush', array[$2], gen_random_uuid(), 'FAKE', 'fulfilled')`, [items, `pending/${folder}/0.jpg`]);
+  ok(!u.error, "anon checkout with a photo + every new field is accepted", u.error);
+  const calls = (await db.query("select url, body, headers from net._calls order by id")).rows;
+  const wp = await one(db, "select * from public.orders where name = 'With Photo'");
+  ok(calls.length === 1 && calls[0].headers["x-notify-secret"] === "a-long-enough-secret-123" && calls[0].body.table === "orders",
+    "the new-order notification was queued once with the secret header", calls.length);
+  ok(calls[0] && wp && calls[0].body.record.payment_reference === wp.payment_reference && /^BT-/.test(wp.payment_reference) && calls[0].body.record.status === "new",
+    "the notification carries the DB-made payment reference and the sanitized status", calls[0] && calls[0].body.record.payment_reference);
+  ok(wp && wp.attachments.length === 1 && wp.colour_notes === "blush", "photo path and colour note stored");
+
   // owner delete works, second owner works
   u = await aq(db, "owner2", "delete from public.orders where name = 'Dup' returning id");
   ok(!u.error && u.rows.length === 1, "second owner can delete an order", u.error);
@@ -642,6 +670,9 @@ async function securitySmoke() {
   ok(!r.error && r.rows[0].r.inserted === 1 && r.rows[0].r.updated === 1, "owner restores customer_notes in merge mode (1 new, 1 overwritten)", r.error || r.rows);
   const cn = await one(db, "select notes, tags, do_not_contact from public.customer_notes where customer_key = 'email:rae@example.com'");
   ok(cn && cn.notes === "restored note" && cn.do_not_contact === true && cn.tags[0] === "VIP", "restored customer note content", cn);
+  const aud = (await db.query("select table_name, action, note from public.audit_log where table_name in ('reviews', 'customer_notes') order by id")).rows;
+  ok(aud.some((a) => a.table_name === "reviews" && a.note === "restore") && aud.some((a) => a.table_name === "customer_notes" && a.note === "restore"),
+    "restores of reviews and customer_notes are recorded in the activity log with note 'restore'", aud);
   for (const t of ["admin_users", "audit_log", "rate_limit_hits", "pg_class"]) {
     r = await aq(db, "owner", `select public.admin_restore_rows('${t}', '[{"x":1}]'::jsonb)`);
     ok(r.error && /table_not_restorable/.test(r.error), `restore refuses ${t}`, r.error || r.rows);
@@ -777,12 +808,76 @@ async function dataMigration() {
   return db;
 }
 
-module.exports = { installMatrix, ordersTriggers, securitySmoke, dataMigration };
+// ------------------------------------------------ 5. dependencies/upgrades --
+// What each migration needs before it, as documented in docs/DATABASE.md.
+// Installing a file on top of setup + only these must work; the first two
+// rows are hard requirements the SQL itself enforces.
+const MIGRATION_NEEDS = { 10: [], 20: [], 30: [], 40: [], 50: [], 60: [], 70: [10], 80: [], 90: [], 100: [], 110: [30], 120: [] };
+const numOf = (m) => parseInt(m.split("/").pop(), 10);
+
+async function dependencies() {
+  section("5. migration prerequisites and upgrade paths");
+  const by = (n) => migrations.find((m) => numOf(m) === n);
+  // (i) each file installs (twice) on setup + exactly its documented prerequisites
+  for (const m of migrations) {
+    const n = numOf(m);
+    const db = await newDb();
+    const files = ["supabase-setup.sql", ...MIGRATION_NEEDS[n].map(by), m, m];
+    await install(db, files, `${m} on setup + [${MIGRATION_NEEDS[n].join(",")}]`);
+    const r = await aq(db, "anon", "insert into public.orders (kind, name, phone, email, summary) values ('checkout', 'Solo', '1', 'a@b.c', 'x')");
+    ok(!r.error, `anon checkout still works with only setup + ${n}`, r.error);
+  }
+  // (ii) the two hard requirements really are enforced with a clear message
+  let db = await newDb();
+  await install(db, ["supabase-setup.sql"], "setup");
+  let e = await q(db, "select 1");
+  try { await db.exec(prep(read(by(70)))); ok(false, "70 without 10 must stop with a message"); }
+  catch (err) { ok(/10-orders-v2/.test(err.message), "70 without 10 stops and names 10-orders-v2.sql", err.message); }
+  try { await db.exec(prep(read(by(110)))); ok(false, "110 without 30 must fail"); }
+  catch (err) { ok(/is_staff_or_admin/.test(err.message), "110 without 30 fails on is_staff_or_admin() (so: run 30 first)", err.message); }
+  void e;
+
+  // (iii) an existing project that stopped at some point: apply every file it is
+  // missing, in numeric order, and end up identical to a fresh install.
+  const full = await newDb();
+  await install(full, ["supabase-setup.sql", ...migrations], "reference: fresh setup + all migrations");
+  const fpFull = await fingerprint(full);
+  const seedFull = await seedDump(full);
+  const states = [[], [10], [10, 20], [10, 30, 40], [30, 60], [10, 20, 30, 40, 50, 60]];
+  for (const have of states) {
+    const d = await newDb();
+    const okOld = await install(d, ["supabase-setup.sql", ...have.map(by)], `project that had setup + [${have.join(",")}]`);
+    if (!okOld) continue;
+    const missing = migrations.filter((m) => !have.includes(numOf(m)));
+    await install(d, missing, `  then the missing files in numeric order [${missing.map(numOf).join(",")}]`);
+    const diff = diffPrints(fpFull, await fingerprint(d));
+    ok(diff.length === 0, `  result identical to a fresh install (had [${have.join(",")}])`, diff.slice(0, 6));
+    ok(JSON.stringify(await seedDump(d)) === JSON.stringify(seedFull), `  seed rows identical (had [${have.join(",")}])`);
+  }
+
+  // (iv) the documented caveat: 90 run before 30 is owner-only until 90 is run again
+  {
+    const d = await newDb();
+    await install(d, ["supabase-setup.sql", by(10), by(90)], "90 run before 30");
+    const pol = await one(d, "select qual from pg_policies where tablename = 'customer_notes' and cmd = 'SELECT'");
+    ok(/is_admin/.test(pol.qual) && !/staff/.test(pol.qual), "90 before 30: only the owner can read notes for now", pol);
+    await install(d, [by(30), by(90)], "30, then 90 run again");
+    const pol2 = await one(d, "select qual from pg_policies where tablename = 'customer_notes' and cmd = 'SELECT'");
+    ok(/is_staff_or_admin/.test(pol2.qual), "after 30 and a re-run of 90, staff can read notes", pol2);
+    const trg = await one(d, "select count(*)::int n from pg_trigger where tgrelid = 'public.customer_notes'::regclass and tgname = 'audit_log_capture'");
+    ok(trg.n === 1, "after 30 and a re-run of 90, customer note changes are in the activity log");
+    await install(d, migrations.filter((m) => ![10, 30, 90].includes(numOf(m))), "  rest in numeric order");
+    const diff = diffPrints(fpFull, await fingerprint(d));
+    ok(diff.length === 0, "  result identical to a fresh install", diff.slice(0, 6));
+  }
+}
+
+module.exports = { installMatrix, ordersTriggers, securitySmoke, dataMigration, dependencies, newDb, install, as, q, aq, one, ok, section, fingerprint, diffPrints, prep, read, migrations, UID, EMAIL };
 
 if (require.main === module) {
   (async () => {
     const only = process.argv[2];
-    const steps = { matrix: installMatrix, triggers: ordersTriggers, security: securitySmoke, data: dataMigration };
+    const steps = { matrix: installMatrix, triggers: ordersTriggers, security: securitySmoke, data: dataMigration, deps: dependencies };
     for (const [name, fn] of Object.entries(steps)) {
       if (only && only !== name) continue;
       await fn();
