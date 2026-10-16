@@ -187,6 +187,8 @@ body.admin-body {
   --a-bar-bg: #4A3028;  --a-bar-fg: #FFFFFF;        /* sticky save bar (inverse of the page) */
   --a-photo-filter: none;                            /* dimmed slightly in dark */
   --a-plate: #FFFFFF;                                /* light plate behind QR codes */
+  --a-swatch-ink-dark: #000000;                      /* label on a light balloon colour swatch (>= 4.5:1 on any colour with the light ink) */
+  --a-swatch-ink-light: #FFFFFF;                     /* label on a dark balloon colour swatch */
 
   /* ---- Re-point public semantic tokens inside the admin scope ---- */
   --color-destructive: var(--a-danger-solid);   /* 5.3:1 on white as text and with white on it */

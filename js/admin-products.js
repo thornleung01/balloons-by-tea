@@ -71,9 +71,21 @@ function isMissingProductColumnError(error) {
   return /could not find the '.*' column|column .* does not exist/i.test(error.message || "");
 }
 
+/* Columns added by supabase-migrations/120-colours.sql. Stripped on their
+   own first, so a database that has 40-products.sql but not the colours
+   migration still saves everything else. */
+const PRODUCT_COLOUR_COLUMNS = ["colors", "colors_required", "max_colors", "allow_custom_colors"];
+let productColoursAvailable = null; // null = unknown yet
+function stripProductColours(payload) {
+  const copy = { ...payload };
+  PRODUCT_COLOUR_COLUMNS.forEach((key) => { delete copy[key]; });
+  return copy;
+}
+
 function stripProductExtras(payload) {
   const copy = { ...payload };
   PRODUCT_EXTRA_COLUMNS.forEach((key) => { delete copy[key]; });
+  PRODUCT_COLOUR_COLUMNS.forEach((key) => { delete copy[key]; });
   return copy;
 }
 
@@ -85,15 +97,25 @@ async function saveProductPayload(client, payload, id) {
     ? mustAffect(client.from("products").update(body).eq("id", id))
     : client.from("products").insert(body).select());
   let body = productExtrasAvailable === false ? stripProductExtras(payload) : payload;
+  let coloursDropped = false;
+  if (productColoursAvailable === false) { body = stripProductColours(body); coloursDropped = true; }
   let { data, error } = await run(body);
-  let extrasDropped = body !== payload;
+  let extrasDropped = productExtrasAvailable === false;
+  // Only the colour columns missing (120-colours.sql not run): drop just those.
+  if (error && !coloursDropped && isMissingProductColumnError(error) && /colors|colours|max_colors|allow_custom/i.test(error.message || "")) {
+    productColoursAvailable = false;
+    body = stripProductColours(body);
+    coloursDropped = true;
+    ({ data, error } = await run(body));
+  }
   if (error && isMissingProductColumnError(error)) {
     productExtrasAvailable = false;
     body = stripProductExtras(payload);
     extrasDropped = true;
+    coloursDropped = true;
     ({ data, error } = await run(body));
   }
-  return { data, error, extrasDropped };
+  return { data, error, extrasDropped, coloursDropped };
 }
 
 const PRODUCT_MIGRATION_HINT = "Run supabase-migrations/40-products.sql in Supabase to turn on sale prices, stock, options, scheduling, tags, SEO, manual order and the Trash.";
@@ -124,6 +146,7 @@ async function refreshItemList() {
 
   const rows = data || [];
   if (rows.length) productExtrasAvailable = "deleted_at" in rows[0];
+  if (rows.length) productColoursAvailable = "colors" in rows[0];
   productsCache = rows.filter((row) => !row.deleted_at);
   trashedProductsCache = rows.filter((row) => row.deleted_at);
   selectedProductIds.clear();
@@ -307,6 +330,7 @@ function renderProductList() {
         <div class="name">${name}</div>
         <div class="meta">${metaParts.join('<span class="meta-sep" aria-hidden="true">&middot;</span>')}</div>
         ${badges.length ? `<div class="product-badges">${badges.map(([kind, label, title]) => productBadgeHtml(kind, label, title)).join("")}</div>` : ""}
+        ${window.ProductColours ? ProductColours.stripHtml(item) : ""}
       </div>
       <div class="admin-item-actions">
         <label class="product-switch" title="${item.active === false ? "Hidden, click to show on site" : "Live on site, click to hide"}">
@@ -960,14 +984,16 @@ async function handleSaveItem(e) {
     payload.images = finalUrls;
     payload.image_url = finalUrls[0] || null;
 
-    const { error, extrasDropped } = await saveProductPayload(client, payload, currentEditId);
+    const { error, extrasDropped, coloursDropped } = await saveProductPayload(client, payload, currentEditId);
     if (error) throw error;
 
     let message = currentEditId ? "Item updated." : "Item added.";
     const usedExtras = typeof productExtrasInUse === "function" && productExtrasInUse(payload);
     if (extrasDropped && usedExtras) message += " The new fields (sale price, stock, options, schedule, tags, SEO) weren't saved yet. " + PRODUCT_MIGRATION_HINT;
+    const coloursLost = coloursDropped && window.ProductColours && ProductColours.inUse(payload);
+    if (coloursLost) message += " The colour choices weren't saved yet. Run supabase-migrations/120-colours.sql in Supabase first.";
     resetForm();
-    setFormStatus(message, extrasDropped && usedExtras ? "error" : "success");
+    setFormStatus(message, (extrasDropped && usedExtras) || coloursLost ? "error" : "success");
     await refreshItemList();
   } catch (err) {
     setPhotoUploadProgress(null);
@@ -1027,6 +1053,13 @@ async function handleDuplicateProduct(id) {
       available_from: item.available_from, available_until: item.available_until,
       seo_title: item.seo_title, seo_description: item.seo_description,
       sort_order: (Number(item.sort_order) || 0) + 1
+    });
+  }
+  // Balloon colours (120-colours.sql) come along too when the product has them.
+  if ("colors" in item) {
+    Object.assign(payload, {
+      colors: item.colors || [], colors_required: item.colors_required === true,
+      max_colors: item.max_colors == null ? null : item.max_colors, allow_custom_colors: item.allow_custom_colors === true
     });
   }
   const { error } = await saveProductPayload(client, payload, null);

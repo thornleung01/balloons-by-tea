@@ -50,9 +50,9 @@
 
   /* true when dark text reads better than white on this colour. */
   function isLight(hex) {
-    // contrast with white: 1.05 / (L + .05); with near-black (L ~ 0.01): (L + .05) / .06
+    // contrast with white: 1.05 / (L + .05); with black: (L + .05) / .05
     const l = luminance(hex);
-    return (l + 0.05) / 0.06 > 1.05 / (l + 0.05);
+    return (l + 0.05) / 0.05 > 1.05 / (l + 0.05);
   }
 
   function cleanName(name) {
