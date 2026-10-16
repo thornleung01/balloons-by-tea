@@ -250,11 +250,14 @@ body.role-staff #productsPanel .toggle-switch,
 body.role-staff #productsPanel .lock-toggle,
 body.role-staff #productsPanel .bulk-select-row,
 body.role-staff #productsPanel .admin-item-select,
+/* Reviews: read-only list */
+body.role-staff #reviewsPanel .rv-write,
 /* Orders: no deleting, no photo cleanup */
 body.role-staff .delete-order-btn,
 body.role-staff #orderBulkDeleteBtn,
 body.role-staff #cleanupOrderPhotosBtn,
 body.role-staff .order-photo-tools,
+body.role-staff :is(#customersExportBtn, .customers-owner-only),
 /* Anything an owner-only script marks */
 body.role-staff [data-owner-only],
 body.role-staff .safety-section,

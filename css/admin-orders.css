@@ -491,3 +491,18 @@ body.order-drawer-open { overflow: hidden; }
   .orders-cal-grid-wrap { display: none; }
   .orders-cal-agenda { display: block; }
 }
+
+/* ----- Customer link row in the drawer (js/admin-orders.js buildOrderLinkSection) ----- */
+.order-link-url {
+  padding: var(--a-space-2) var(--a-space-3);
+  background: var(--a-surface-sunken);
+  border: var(--a-border-w) solid var(--a-border);
+  border-radius: var(--a-radius-sm);
+  font-family: var(--a-font-mono);
+  font-size: var(--a-text-xs);
+  color: var(--a-text);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.order-link-body .field-note { margin: 0 0 var(--a-space-2); }
+.order-link-url + .order-msg-actions { margin-top: var(--a-space-2); }

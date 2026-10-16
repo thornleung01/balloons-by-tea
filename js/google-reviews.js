@@ -39,9 +39,10 @@ function loadGoogleMapsScript() {
   return _googleMapsLoadingPromise;
 }
 
-/* Returns an array shaped like the REVIEWS array in js/app.js
-   ({name, rating, text, tag}), or null if unavailable for any reason —
-   callers should fall back to the placeholder reviews when null. */
+/* Returns an array of {name, rating, text, tag}, or null if unavailable for
+   any reason. js/reviews.js shows these as a second source next to the
+   reviews published in the admin Reviews tab (and hides the section if
+   there are none of either). */
 async function fetchGoogleReviews() {
   if (!isGooglePlacesConfigured()) return null;
 
@@ -52,7 +53,7 @@ async function fetchGoogleReviews() {
     await place.fetchFields({ fields: ["reviews", "displayName"] });
 
     if (!place.reviews || !place.reviews.length) {
-      console.warn("[Balloons by Tea] Google Place has no reviews to show, using placeholder reviews instead.");
+      console.warn("[Balloons by Tea] Google Place has no reviews to show.");
       return null;
     }
 
@@ -72,7 +73,7 @@ async function fetchGoogleReviews() {
 
     return mapped.length ? mapped : null;
   } catch (err) {
-    console.warn("[Balloons by Tea] Could not load Google reviews, showing placeholder reviews instead.", err);
+    console.warn("[Balloons by Tea] Could not load Google reviews.", err);
     return null;
   }
 }

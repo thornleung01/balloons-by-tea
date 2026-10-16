@@ -938,7 +938,85 @@ function attachOrderRef(payload) {
   crypto.getRandomValues(bytes);
   const ref = "AUR-" + Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
   payload.summary = `Ref: ${ref}\n${payload.summary || ""}`;
+  payload.public_token = newOrderToken();
   return ref;
+}
+
+/* ----- Customer order link (order.html?t=<token>) -----
+   The browser makes the token and sends it with the order; the database
+   only ever hands the order back to whoever holds it (see
+   supabase-migrations/100-order-link.sql). Kept in this browser too, so
+   the customer can find their order again ("My order" in the footer). */
+const ORDER_LINK_STORAGE_KEY = "aura-last-order";
+const ORDER_TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function newOrderToken() {
+  try {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  } catch (e) {
+    return "";
+  }
+}
+
+function orderLinkUrl(token) {
+  return new URL(`order.html?t=${encodeURIComponent(token)}`, location.href).href;
+}
+
+function storedOrderLink() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ORDER_LINK_STORAGE_KEY) || "null");
+    return saved && ORDER_TOKEN_RE.test(saved.t || "") ? saved : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* Success view: adds "Track your order" with the link and a Copy button
+   under the order reference, and remembers the link. Does nothing without
+   a token (the database didn't have the column, so the order went in
+   without one). */
+function showOrderLink(token, ref, afterEl) {
+  if (!afterEl || !ORDER_TOKEN_RE.test(token || "")) return;
+  try { localStorage.setItem(ORDER_LINK_STORAGE_KEY, JSON.stringify({ t: token, ref, at: Date.now() })); } catch (e) { /* private mode */ }
+  const url = orderLinkUrl(token);
+  let box = afterEl.parentNode.querySelector(".order-link-box");
+  if (!box) {
+    box = document.createElement("div");
+    box.className = "order-link-box";
+    afterEl.insertAdjacentElement("afterend", box);
+  }
+  box.innerHTML = `<p class="order-link-title">Track your order</p>
+    <p class="order-link-note">Save this link to check your order status, items and balance any time.</p>
+    <a class="order-link-url" href="${escapeHtml(url)}"></a>
+    <button type="button" class="btn btn-outline order-link-copy">Copy link</button>`;
+  box.querySelector(".order-link-url").textContent = url;
+  box.querySelector(".order-link-copy").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    let copied = false;
+    try { await navigator.clipboard.writeText(url); copied = true; } catch (err) { /* fall through */ }
+    btn.textContent = copied ? "Link copied" : "Press and hold the link to copy it";
+  });
+  initMyOrderLink();
+}
+
+/* Footer "My order" link, only when this browser has placed an order. */
+function initMyOrderLink() {
+  const saved = storedOrderLink();
+  if (!saved || document.querySelector(".footer-my-order")) return;
+  const anchor = document.querySelector('.footer-links a[href="about.html"]');
+  if (!anchor || !anchor.parentNode || !anchor.parentNode.parentNode) return;
+  const li = document.createElement("li");
+  li.className = "footer-my-order";
+  const a = document.createElement("a");
+  a.href = orderLinkUrl(saved.t);
+  a.textContent = "My order";
+  li.appendChild(a);
+  anchor.parentNode.parentNode.appendChild(li);
 }
 
 function buildOrderPayload(form) {
@@ -1171,18 +1249,26 @@ async function submitOrder(payload) {
     // the summary text instead, so it is never lost.
     const colourNotes = String(payload.colour_notes || "").trim().slice(0, 500);
     if (colourNotes) row.colour_notes = colourNotes;
+    // Customer order link token (supabase-migrations/100-order-link.sql).
+    if (payload.public_token) row.public_token = payload.public_token;
     const isV2ColumnError = (err) => {
       const msg = String((err && err.message) || "");
       return Boolean(err) && (err.code === "PGRST204" || err.code === "42703" || /column/i.test(msg))
         && V2_COLUMNS.some((c) => msg.includes(c));
     };
     let { error } = await client.from("orders").insert(row);
-    // At most one retry per problem: colour notes, missing v2 columns, then photos.
-    for (let attempt = 0; error && attempt < 3; attempt++) {
+    // At most one retry per problem: colour notes, order link, missing v2 columns, then photos.
+    for (let attempt = 0; error && attempt < 4; attempt++) {
       if ("colour_notes" in row && /colour_notes/.test(String(error.message || ""))) {
         console.warn("[Balloons by Tea] Database doesn't have orders.colour_notes yet; keeping the colour note in the summary.");
         row.summary = `${row.summary || ""}\nColour notes: ${colourNotes.replace(/\s*\n\s*/g, " ")}`;
         delete row.colour_notes;
+      } else if ("public_token" in row && /public_token/.test(error.message || "")) {
+        // The link column isn't there yet (or the token clashed): send the
+        // order without a link rather than lose it.
+        console.warn("[Balloons by Tea] Database doesn't have order links yet; sending the order without one.");
+        delete row.public_token;
+        payload.public_token = "";
       } else if (V2_COLUMNS.some((c) => c in row) && isV2ColumnError(error)) {
         console.warn("[Balloons by Tea] Database doesn't have the orders v2 columns yet; sending the order the old way.");
         V2_COLUMNS.forEach((c) => { delete row[c]; });
@@ -1372,6 +1458,7 @@ function initCheckoutForm() {
     try {
       await submitOrder(payload);
       document.getElementById("orderRef").textContent = ref;
+      showOrderLink(payload.public_token, ref, document.getElementById("orderRef"));
       trackEvent("checkout_submitted", { cartTotal: payload.total });
       saveCart([]);
       renderCartDrawer();
@@ -1390,85 +1477,9 @@ function initCheckoutForm() {
 }
 
 /* ==========================================================================
-   Review carousel (homepage) — one review at a time, prev/next + dots,
-   gentle auto-advance. Placeholder reviews — swap in real ones any time.
+   Review carousel (homepage): lives in js/reviews.js. Only real, published
+   reviews are ever shown; the section stays hidden when there are none.
    ========================================================================== */
-const REVIEWS = [
-  { name: "Sarah M.", rating: 5, text: "Absolutely stunning balloon arch for our anniversary! Every guest was asking who did it.", tag: "Anniversary Collection" },
-  { name: "James T.", rating: 5, text: "Ordered a custom balloon set for my son's birthday and it exceeded expectations.", tag: "Birthday Collection" },
-  { name: "Priya K.", rating: 5, text: "The kids loved their balloon bouquet! Great quality and fast delivery.", tag: "Kids Collection" },
-  { name: "David L.", rating: 4, text: "Professional service for our corporate event. The backdrop was a huge hit with clients.", tag: "Other Occasions" },
-  { name: "Megan R.", rating: 5, text: "Beautiful arrangement, exactly what we asked for. Will definitely order again!", tag: "Anniversary Collection" },
-  { name: "Alex W.", rating: 5, text: "Quick response on WhatsApp and the custom order process was so easy from start to finish.", tag: "Custom Order" }
-];
-
-function reviewStarSVG(filled) {
-  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="${filled ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5"><path d="M12 2.5l2.9 6.1 6.6.9-4.8 4.7 1.1 6.6L12 17.6l-5.8 3.2 1.1-6.6-4.8-4.7 6.6-.9z" stroke-linejoin="round"/></svg>`;
-}
-
-let reviewIndex = 0;
-let reviewAutoTimer = null;
-
-function renderReview(index) {
-  const track = document.getElementById("reviewTrack");
-  if (!track) return;
-  const r = REVIEWS[index];
-  track.innerHTML = `
-    <p class="review-text">"${escapeHtml(r.text)}"</p>
-    <p class="review-author">${escapeHtml(r.name)}</p>
-    <p class="review-tag">${escapeHtml(r.tag)}</p>
-  `;
-  document.querySelectorAll(".carousel-dot").forEach((dot, i) => {
-    dot.classList.toggle("active", i === index);
-    dot.setAttribute("aria-current", i === index ? "true" : "false");
-  });
-}
-
-function goToReview(index) {
-  reviewIndex = (index + REVIEWS.length) % REVIEWS.length;
-  renderReview(reviewIndex);
-}
-
-function resetReviewAutoAdvance() {
-  clearInterval(reviewAutoTimer);
-  reviewAutoTimer = setInterval(() => goToReview(reviewIndex + 1), 6000);
-}
-
-async function initReviewCarousel() {
-  const track = document.getElementById("reviewTrack");
-  if (!track) return;
-
-  if (typeof fetchGoogleReviews === "function") {
-    const liveReviews = await fetchGoogleReviews();
-    if (liveReviews && liveReviews.length) {
-      REVIEWS.length = 0;
-      REVIEWS.push(...liveReviews);
-      const attribution = document.getElementById("reviewsAttribution");
-      if (attribution) attribution.hidden = false;
-    }
-  }
-
-  const dotsWrap = document.getElementById("reviewDots");
-  dotsWrap.innerHTML = REVIEWS.map((_, i) => `<button type="button" class="carousel-dot" aria-label="Go to review ${i + 1}"></button>`).join("");
-  dotsWrap.querySelectorAll(".carousel-dot").forEach((dot, i) => {
-    dot.addEventListener("click", () => {
-      goToReview(i);
-      resetReviewAutoAdvance();
-    });
-  });
-
-  document.getElementById("reviewPrev").addEventListener("click", () => {
-    goToReview(reviewIndex - 1);
-    resetReviewAutoAdvance();
-  });
-  document.getElementById("reviewNext").addEventListener("click", () => {
-    goToReview(reviewIndex + 1);
-    resetReviewAutoAdvance();
-  });
-
-  renderReview(0);
-  resetReviewAutoAdvance();
-}
 
 /* ==========================================================================
    Custom order form (custom-order.html) — reuses the same submitOrder()
@@ -1572,6 +1583,7 @@ function initCustomOrderForm() {
     try {
       await submitOrder(payload);
       document.getElementById("customOrderRef").textContent = ref;
+      showOrderLink(payload.public_token, ref, document.getElementById("customOrderRef"));
       trackEvent("custom_order_submitted");
       if (window.OrderUploads) window.OrderUploads.onSubmitted(payload.attachments);
       document.getElementById("customOrderFormWrap").hidden = true;
@@ -1705,7 +1717,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   })();
   const siteContentPromise = typeof loadSiteContent === "function" ? loadSiteContent() : Promise.resolve(false);
   const layoutOverridesPromise = typeof loadLayoutOverrides === "function" ? loadLayoutOverrides() : Promise.resolve(false);
-  const reviewCarouselPromise = initReviewCarousel();
+  const reviewCarouselPromise = typeof initReviewCarousel === "function" ? initReviewCarousel(siteContentPromise) : Promise.resolve();
 
   await catalogLoadPromise;
   await siteContentPromise;
@@ -1714,6 +1726,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderNav();
   initNav();
   renderFooterContactAndCategories();
+  initMyOrderLink();
   renderHero();
   renderAboutContent();
   renderShopGrid();
