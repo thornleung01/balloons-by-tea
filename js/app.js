@@ -226,6 +226,7 @@ function productCardPriceMarkup(item) {
 }
 
 function itemNeedsOptionChoice(item) {
+  if (window.AuraColours && AuraColours.itemNeedsColourChoice(item)) return true; // colours are required
   return Array.isArray(item.variants) && item.variants.length > 1;
 }
 
@@ -270,6 +271,7 @@ function renderItemCards(items, gridId) {
       ${productCardBadgeMarkup(item)}${productArtMarkup(item)}
       <div class="product-body">
         <h3>${escapeHtml(item.name)}</h3>
+        ${window.AuraColours ? AuraColours.cardStripHtml(item) : ""}
         <div class="product-footer">
           ${productCardPriceMarkup(item)}
           ${productCardAddButtonMarkup(item)}
@@ -593,6 +595,8 @@ function saveCart(cart) {
      { id, name, price, collection, qty,
        variant?: { name, price },          chosen size/option
        addons?:  [{ name, price }, ...],   ticked extras
+       colors?:  [{ name, hex }, ...],     chosen balloon colours (js/colours.js)
+       colour_note?: "text",               customer's own colour wording
        key? }                              only on lines with options
    `price` is the UNIT price the customer pays: the variant's price (or the
    product's sale-aware price) plus every add-on. The same product with
@@ -607,6 +611,8 @@ function cartOptionsKey(product) {
   const parts = [];
   if (product.variant && product.variant.name) parts.push("v:" + product.variant.name);
   (Array.isArray(product.addons) ? product.addons : []).map((a) => a.name).sort().forEach((name) => parts.push("a:" + name));
+  // Balloon colours (js/colours.js): a different colour set is a different line.
+  if (window.AuraColours) AuraColours.keyParts(product).forEach((part) => parts.push(part));
   return parts.length ? `${product.id}::${parts.join("|")}` : null;
 }
 
@@ -618,10 +624,16 @@ function cartLineOptionsText(line) {
   return parts.join(", ");
 }
 
-/* Product name plus its options, for order summaries: "Arch [Large, + Helium]". */
-function cartLineLabel(line) {
+/* Product name plus its options, for order summaries: "Arch [Large, + Helium]".
+   Chosen colours are included ("Colours: Blush / Gold") unless withoutColours
+   is set (the cart and order summary show them as swatches instead). */
+function cartLineLabel(line, withoutColours) {
+  const parts = [];
   const opts = cartLineOptionsText(line);
-  return opts ? `${line.name} [${opts}]` : line.name;
+  if (opts) parts.push(opts);
+  const colourText = !withoutColours && window.AuraColours ? AuraColours.lineSummaryText(line) : "";
+  if (colourText) parts.push(colourText);
+  return parts.length ? `${line.name} [${parts.join(", ")}]` : line.name;
 }
 
 /* qty and source are optional (the product detail view passes both, e.g.
@@ -635,8 +647,10 @@ function addToCart(product, qty, source) {
   const line = { ...product };
   const key = cartOptionsKey(line);
   if (key) line.key = key;
-  else { delete line.key; delete line.variant; delete line.addons; }
+  else { delete line.key; delete line.variant; delete line.addons; delete line.colors; delete line.colour_note; }
   if (Array.isArray(line.addons) && !line.addons.length) delete line.addons;
+  if (Array.isArray(line.colors) && !line.colors.length) delete line.colors;
+  if (!line.colour_note) delete line.colour_note;
   const existing = cart.find((l) => cartLineKey(l) === cartLineKey(line));
   if (existing) {
     existing.qty += units;
@@ -721,6 +735,7 @@ function renderCartDrawer() {
           <h4>${escapeHtml(line.name)}</h4>
           <div class="cart-line-collection">${escapeHtml(collectionLabel(line.collection))}</div>
           ${cartLineOptionsText(line) ? `<div class="cart-line-options">${escapeHtml(cartLineOptionsText(line))}</div>` : ""}
+          ${window.AuraColours ? AuraColours.lineColoursHtml(line) : ""}
           <div class="cart-line-row">
             <div class="qty-control">
               <button type="button" class="qty-minus" aria-label="Decrease quantity">${ICONS.minus}</button>
@@ -943,6 +958,7 @@ function buildOrderPayload(form) {
     address: postal && !hasPostal ? `${street}, ${postal}` : street,
     date,
     notes: form.notes.value.trim(),
+    colour_notes: window.AuraColours ? AuraColours.checkoutColourNotes(form) : "",
     summary,
     total: formatPrice(cartTotal(cart)),
     // Structured copies for the admin Orders tab (orders v2 columns).
@@ -981,6 +997,8 @@ function orderItemsFromCart(cart) {
     };
     if (line.variant != null && line.variant !== "") keys.variant = line.variant;
     if (Array.isArray(line.addons) && line.addons.length) keys.addons = line.addons;
+    if (Array.isArray(line.colors) && line.colors.length) keys.colors = line.colors;
+    if (line.colour_note) keys.colour_note = String(line.colour_note).slice(0, 300);
     if (typeof image === "string" && image) keys.image_url = image;
     return { full: { ...line, ...keys }, keys };
   });
@@ -1148,15 +1166,24 @@ async function submitOrder(payload) {
     // are some, so orders keep working on a database without the column.
     const photos = Array.isArray(payload.attachments) ? payload.attachments : [];
     if (photos.length) row.attachments = photos;
+    // Customer's overall colour note (supabase-migrations/120-colours.sql).
+    // Only sent when filled in; if the column is missing the note moves into
+    // the summary text instead, so it is never lost.
+    const colourNotes = String(payload.colour_notes || "").trim().slice(0, 500);
+    if (colourNotes) row.colour_notes = colourNotes;
     const isV2ColumnError = (err) => {
       const msg = String((err && err.message) || "");
       return Boolean(err) && (err.code === "PGRST204" || err.code === "42703" || /column/i.test(msg))
         && V2_COLUMNS.some((c) => msg.includes(c));
     };
     let { error } = await client.from("orders").insert(row);
-    // At most one retry per problem: missing v2 columns, then photos.
-    for (let attempt = 0; error && attempt < 2; attempt++) {
-      if (V2_COLUMNS.some((c) => c in row) && isV2ColumnError(error)) {
+    // At most one retry per problem: colour notes, missing v2 columns, then photos.
+    for (let attempt = 0; error && attempt < 3; attempt++) {
+      if ("colour_notes" in row && /colour_notes/.test(String(error.message || ""))) {
+        console.warn("[Balloons by Tea] Database doesn't have orders.colour_notes yet; keeping the colour note in the summary.");
+        row.summary = `${row.summary || ""}\nColour notes: ${colourNotes.replace(/\s*\n\s*/g, " ")}`;
+        delete row.colour_notes;
+      } else if (V2_COLUMNS.some((c) => c in row) && isV2ColumnError(error)) {
         console.warn("[Balloons by Tea] Database doesn't have the orders v2 columns yet; sending the order the old way.");
         V2_COLUMNS.forEach((c) => { delete row[c]; });
       } else if (row.attachments && /attachments/.test(error.message || "")) {
@@ -1197,7 +1224,7 @@ function renderOrderSummary() {
   if (!el) return;
   const cart = getCart();
   el.innerHTML = cart.map((l) => `
-    <div class="order-summary-row"><span>${l.qty} x ${escapeHtml(cartLineLabel(l))}</span><span>${formatPrice(l.price * l.qty)}</span></div>
+    <div class="order-summary-row"><span>${l.qty} x ${escapeHtml(cartLineLabel(l, true))}${window.AuraColours ? AuraColours.lineColoursHtml(l) : ""}</span><span>${formatPrice(l.price * l.qty)}</span></div>
   `).join("") + `<div class="order-summary-row total"><span>Total</span><span>${formatPrice(cartTotal(cart))}</span></div>`;
 }
 
@@ -1205,6 +1232,7 @@ function openCheckoutModal(trigger) {
   const modal = document.getElementById("checkoutModal");
   const scrim = document.getElementById("scrim");
   renderOrderSummary();
+  if (window.AuraColours) AuraColours.syncCheckoutField();
   showCheckoutStep("form");
   modal.classList.add("open");
   scrim.classList.add("visible");

@@ -373,6 +373,8 @@ function applyProductExtras(item, row) {
   if (row.sku && String(row.sku).trim()) item.sku = String(row.sku).trim();
   if (row.seo_title && String(row.seo_title).trim()) item.seoTitle = String(row.seo_title).trim();
   if (row.seo_description && String(row.seo_description).trim()) item.seoDescription = String(row.seo_description).trim();
+  // Balloon colours (js/colours.js; supabase-migrations/120-colours.sql).
+  if (typeof applyProductColours === "function") applyProductColours(item, row);
   return item;
 }
 

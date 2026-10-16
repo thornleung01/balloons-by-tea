@@ -32,7 +32,9 @@ let pdQty = 1;
 let pdSavedScrollY = 0;
 let pdVariantName = null;   // chosen size/option name (item.variants), or null
 let pdAddonNames = new Set(); // ticked add-on names (item.addons)
-let pdSavedHead = null;     // { title, description } to restore after an SEO override
+let pdColourState = { selected: [], note: "" }; // balloon colours picked (js/colours.js)
+let pdColourPicker = null;
+let pdSavedHead = null;    // { title, description } to restore after an SEO override
 
 const PD_ICONS = {
   share: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -202,6 +204,7 @@ function renderProductDetail() {
   // product without them renders exactly as before.
   pdVariantName = Array.isArray(item.variants) && item.variants.length ? item.variants[0].name : null;
   pdAddonNames = new Set();
+  pdColourState = { selected: [], note: "" };
   renderDetailOptions();
   renderDetailPrice();
   const stockNote = root.querySelector(".pd-stock-note");
@@ -374,7 +377,9 @@ function renderDetailOptions() {
   box.replaceChildren();
   const variants = Array.isArray(item.variants) ? item.variants : [];
   const addons = Array.isArray(item.addons) ? item.addons : [];
-  box.hidden = !variants.length && !addons.length;
+  const hasColours = !!window.AuraColours && AuraColours.itemHasColours(item);
+  pdColourPicker = null;
+  box.hidden = !variants.length && !addons.length && !hasColours;
   if (box.hidden) return;
 
   if (variants.length) {
@@ -440,6 +445,9 @@ function renderDetailOptions() {
     });
     box.appendChild(group);
   }
+
+  // Balloon colours: swatch picker with a counter, required check and note.
+  if (hasColours) pdColourPicker = AuraColours.renderPicker(box, item, pdColourState, () => {});
 }
 
 /* ---------- SEO (product-level title/description) ---------- */
@@ -499,6 +507,15 @@ function addDetailToCart() {
   const product = { id: item.id, name: item.name, price: choice.unitPrice, collection };
   if (choice.variant) product.variant = choice.variant;
   if (choice.addons.length) product.addons = choice.addons;
+  if (pdColourPicker) {
+    const problem = pdColourPicker.validate();
+    if (problem) {
+      pdColourPicker.showError(problem);
+      pdColourPicker.focusFirst();
+      return;
+    }
+    Object.assign(product, AuraColours.selectionToLine(item, pdColourState));
+  }
   addToCart(product, pdQty, "detail");
   const label = typeof cartLineLabel === "function" ? cartLineLabel(product) : item.name;
   showToast(pdQty > 1 ? `${pdQty} x ${label} added to cart` : `${label} added to cart`);
