@@ -39,6 +39,22 @@
 --   tax_number                optional business number for receipts
 -- The settings are plain site_settings rows, so they need no schema change.
 
+-- 0. Prerequisite check ---------------------------------------------------
+
+-- The insert guard below reads orders.event_on and orders.items from
+-- 10-orders-v2.sql. Stop with a clear message rather than install a trigger
+-- that would then break every checkout.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'orders' and column_name = 'event_on'
+  ) then
+    raise exception 'Run supabase-migrations/10-orders-v2.sql before 70-checkout-rules.sql.';
+  end if;
+end
+$$;
+
 -- 1. Products -------------------------------------------------------------
 
 alter table public.products add column if not exists min_notice_days int;

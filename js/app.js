@@ -225,6 +225,18 @@ function productCardPriceMarkup(item) {
   return `<span class="price">${formatPrice(item.price)}</span>`;
 }
 
+/* "Needs 3 days notice" when the product sets its own minimum notice
+   (supabase-migrations/70-checkout-rules.sql); nothing otherwise. */
+function productNoticeText(item) {
+  const days = item && Number(item.minNoticeDays);
+  if (!days || days < 1) return "";
+  return `Needs ${days} ${days === 1 ? "day" : "days"} notice`;
+}
+function productNoticeMarkup(item) {
+  const text = productNoticeText(item);
+  return text ? `<p class="product-notice">${escapeHtml(text)}</p>` : "";
+}
+
 function itemNeedsOptionChoice(item) {
   return Array.isArray(item.variants) && item.variants.length > 1;
 }
@@ -270,6 +282,7 @@ function renderItemCards(items, gridId) {
       ${productCardBadgeMarkup(item)}${productArtMarkup(item)}
       <div class="product-body">
         <h3>${escapeHtml(item.name)}</h3>
+        ${productNoticeMarkup(item)}
         <div class="product-footer">
           ${productCardPriceMarkup(item)}
           ${productCardAddButtonMarkup(item)}
@@ -587,6 +600,8 @@ function getCart() {
 function saveCart(cart) {
   localStorage.setItem(CART_KEY, JSON.stringify(cart));
   updateCartBadge();
+  // js/checkout-rules.js re-works the minimum-notice message on this.
+  try { window.dispatchEvent(new Event("aura-cart-changed")); } catch (e) { /* old browser */ }
 }
 
 /* Cart line format (localStorage "auraBalloonCart"; orders are built from it):
@@ -684,6 +699,36 @@ function cartTotal(cart) {
   return Math.round(total * 100) / 100;
 }
 
+/* Cart totals with the checkout rules applied (delivery fee, tax): the one
+   place the cart drawer, the checkout summary and the saved order get their
+   numbers. Without js/checkout-rules.js, or with no rules set, it is just
+   the items total. See js/pricing.js and docs/checkout-rules.md. */
+function cartTotals(cart) {
+  if (window.AuraCheckout) {
+    try { return window.AuraCheckout.totals(cart); } catch (e) { /* fall back to the plain total */ }
+  }
+  const sub = cartTotal(cart);
+  return { subtotal: sub, deliveryFee: 0, taxAmount: 0, total: sub, taxIncluded: false, taxMode: "none", taxRate: 0, area: null, feeFree: false, taxName: "Tax", feePending: false, hasRules: false };
+}
+
+/* The extra lines under the items total: delivery, tax, final total.
+   Empty when no rule applies, so an unconfigured shop sees what it always
+   did. `pendingText` is what the delivery line says before a postal code. */
+function cartTotalsRows(t, pendingText) {
+  if (!t.hasRules) return [];
+  const money = window.AuraPricing.formatMoney;
+  const rows = [];
+  if (t.area && (t.feeFree || t.deliveryFee > 0)) {
+    rows.push({ label: `Delivery to ${t.area.fsa}`, value: t.feeFree ? "Free" : money(t.deliveryFee) });
+  } else if (t.feePending) {
+    rows.push({ label: "Delivery", value: pendingText, muted: true });
+  }
+  if (t.taxMode === "added" && t.taxAmount > 0) rows.push({ label: t.taxName, value: money(t.taxAmount) });
+  rows.push({ label: "Total", value: money(t.total), total: true });
+  if (t.taxIncluded) rows.push({ label: `Includes ${t.taxName}`, value: money(t.taxAmount), muted: true });
+  return rows;
+}
+
 function cartCount(cart) {
   return cart.reduce((sum, line) => sum + line.qty, 0);
 }
@@ -755,8 +800,28 @@ function renderCartDrawer() {
     });
   }
 
-  if (subtotalEl) subtotalEl.textContent = formatPrice(cartTotal(cart));
+  const totals = cartTotals(cart);
+  const extraRows = cart.length ? cartTotalsRows(totals, "Added at checkout") : [];
+  if (subtotalEl) subtotalEl.textContent = extraRows.length ? window.AuraPricing.formatMoney(totals.subtotal) : formatPrice(cartTotal(cart));
+  renderCartTotalsExtra(subtotalEl, extraRows);
   updateCartBadge();
+}
+
+/* Delivery / tax / total lines under the drawer's Subtotal. The container
+   is created here so the 11 page templates need no change. */
+function renderCartTotalsExtra(subtotalEl, rows) {
+  const subtotalRow = subtotalEl && subtotalEl.closest(".drawer-subtotal");
+  if (!subtotalRow) return;
+  let box = document.getElementById("cartTotalsExtra");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "cartTotalsExtra";
+    box.className = "drawer-totals";
+    box.setAttribute("aria-live", "polite");
+    subtotalRow.insertAdjacentElement("afterend", box);
+  }
+  box.hidden = !rows.length;
+  box.innerHTML = rows.map((r) => `<div class="drawer-totals-row${r.total ? " is-total" : ""}${r.muted ? " is-muted" : ""}"><span>${escapeHtml(r.label)}</span><span>${escapeHtml(r.value)}</span></div>`).join("");
 }
 
 /* Cached id -> item lookup, rebuilt whenever window.COLLECTIONS is a
@@ -874,6 +939,7 @@ function initCartUI() {
   const checkoutBtn = document.getElementById("checkoutBtn");
 
   function openCart(trigger) {
+    if (window.AuraCheckout) window.AuraCheckout.ensureLoaded(true); // tax / delivery fee rules
     drawer.classList.add("open");
     scrim.classList.add("visible");
     document.body.style.overflow = "hidden";
@@ -928,14 +994,17 @@ function attachOrderRef(payload) {
 
 function buildOrderPayload(form) {
   const cart = getCart();
-  const summary = cart.map((l) => `${l.qty} x ${cartLineLabel(l)} (${collectionLabel(l.collection)}) - ${formatPrice(l.price * l.qty)}`).join("\n");
+  // Items, then the checkout rules (delivery fee, tax) in that order.
+  const totals = cartTotals(cart);
+  const ruleLines = cartTotalsRows(totals, "").filter((r) => r.label !== "Delivery").map((r) => `${r.label}: ${r.value}`);
+  const summary = cart.map((l) => `${l.qty} x ${cartLineLabel(l)} (${collectionLabel(l.collection)}) - ${formatPrice(l.price * l.qty)}`).concat(ruleLines).join("\n");
   // The postal code has its own field (delivery-area check) but the orders
   // table only has `address` — append it there unless it's already in it.
   const street = form.address.value.trim();
   const postal = form.postal ? form.postal.value.trim().toUpperCase() : "";
   const hasPostal = postal && street.toUpperCase().replace(/\s/g, "").includes(postal.replace(/\s/g, ""));
   const date = form.date.value.trim();
-  return {
+  const payload = {
     kind: "checkout",
     name: form.name.value.trim(),
     phone: form.phone.value.trim(),
@@ -944,13 +1013,24 @@ function buildOrderPayload(form) {
     date,
     notes: form.notes.value.trim(),
     summary,
-    total: formatPrice(cartTotal(cart)),
+    total: formatPrice(totals.total),
     // Structured copies for the admin Orders tab (orders v2 columns).
     items: orderItemsFromCart(cart),
-    total_amount: Math.round(cartTotal(cart) * 100) / 100,
+    total_amount: totals.total,
     event_on: isoDateOrNull(date),
     fulfillment: "delivery"
   };
+  // Checkout rules (supabase-migrations/70-checkout-rules.sql): total_amount
+  // above stays the FINAL total; these show how it was made up. Only sent
+  // when a delivery fee, tax or area applies, so a shop that has not turned
+  // the rules on (or run the SQL) never touches the new columns.
+  if (totals.deliveryFee > 0 || totals.taxAmount > 0 || (totals.area && totals.area.fee > 0)) {
+    payload.subtotal = totals.subtotal;
+    payload.delivery_fee = totals.deliveryFee;
+    payload.tax_amount = totals.taxAmount;
+    payload.delivery_area = totals.area ? totals.area.fsa : null;
+  }
+  return payload;
 }
 
 /* 'YYYY-MM-DD' from a date input, or null for anything else. */
@@ -1106,6 +1186,9 @@ function orderSubmitErrorMessage(err, fallback) {
   if (message.includes("rate_limited")) {
     return "We've received several orders from you in a short time. Please wait a few minutes, or message us on WhatsApp.";
   }
+  if (message.includes("order_notice_required")) {
+    return "That date is sooner than we can take this order. Please choose a later date, or message us on WhatsApp.";
+  }
   if (message.includes("order_field_too_long")) {
     return "Part of your order is longer than we can accept. Please shorten your notes or details and try again, or message us on WhatsApp.";
   }
@@ -1144,6 +1227,11 @@ async function submitOrder(payload) {
       source: orderTrafficSource()
     };
     Object.assign(row, v2);
+    // Checkout rules columns (supabase-migrations/70-checkout-rules.sql), only
+    // present on the payload when a delivery fee or tax applied. Dropped and
+    // the order resent without them if the database doesn't have them yet.
+    const RULE_COLUMNS = ["subtotal", "delivery_fee", "tax_amount", "delivery_area"];
+    RULE_COLUMNS.forEach((c) => { if (payload[c] !== undefined) row[c] = payload[c]; });
     // Inspiration photo paths (js/order-uploads.js). Only sent when there
     // are some, so orders keep working on a database without the column.
     const photos = Array.isArray(payload.attachments) ? payload.attachments : [];
@@ -1154,9 +1242,18 @@ async function submitOrder(payload) {
         && V2_COLUMNS.some((c) => msg.includes(c));
     };
     let { error } = await client.from("orders").insert(row);
-    // At most one retry per problem: missing v2 columns, then photos.
-    for (let attempt = 0; error && attempt < 2; attempt++) {
-      if (V2_COLUMNS.some((c) => c in row) && isV2ColumnError(error)) {
+    const isRuleColumnError = (err) => {
+      const msg = String((err && err.message) || "");
+      return Boolean(err) && (err.code === "PGRST204" || err.code === "42703" || /column/i.test(msg))
+        && RULE_COLUMNS.some((c) => msg.includes(c));
+    };
+    // At most one retry per problem: the checkout-rules columns, missing v2
+    // columns, then photos.
+    for (let attempt = 0; error && attempt < 4; attempt++) {
+      if (RULE_COLUMNS.some((c) => c in row) && isRuleColumnError(error)) {
+        console.warn("[Balloons by Tea] Database doesn't have the checkout-rules columns yet; sending the order without the delivery/tax breakdown.");
+        RULE_COLUMNS.forEach((c) => { delete row[c]; });
+      } else if (V2_COLUMNS.some((c) => c in row) && isV2ColumnError(error)) {
         console.warn("[Balloons by Tea] Database doesn't have the orders v2 columns yet; sending the order the old way.");
         V2_COLUMNS.forEach((c) => { delete row[c]; });
       } else if (row.attachments && /attachments/.test(error.message || "")) {
@@ -1196,14 +1293,27 @@ function renderOrderSummary() {
   const el = document.getElementById("orderSummaryRows");
   if (!el) return;
   const cart = getCart();
+  const totals = cartTotals(cart);
+  const rows = cartTotalsRows(totals, "Enter your postal code below");
+  const money = rows.length ? window.AuraPricing.formatMoney : formatPrice;
+  const row = (label, value, cls) => `<div class="order-summary-row${cls ? " " + cls : ""}"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`;
   el.innerHTML = cart.map((l) => `
-    <div class="order-summary-row"><span>${l.qty} x ${escapeHtml(cartLineLabel(l))}</span><span>${formatPrice(l.price * l.qty)}</span></div>
-  `).join("") + `<div class="order-summary-row total"><span>Total</span><span>${formatPrice(cartTotal(cart))}</span></div>`;
+    <div class="order-summary-row"><span>${l.qty} x ${escapeHtml(cartLineLabel(l))}</span><span>${money(l.price * l.qty)}</span></div>
+  `).join("") + (rows.length
+    ? row("Subtotal", money(totals.subtotal), "is-subtotal") + rows.map((r) => row(r.label, r.value, r.total ? "total" : (r.muted ? "is-muted" : ""))).join("")
+    : `<div class="order-summary-row total"><span>Total</span><span>${formatPrice(cartTotal(cart))}</span></div>`);
 }
+
+// Delivery area picked or settings loaded (js/checkout-rules.js): redraw the totals.
+window.addEventListener("aura-rules-changed", () => {
+  renderCartDrawer();
+  renderOrderSummary();
+});
 
 function openCheckoutModal(trigger) {
   const modal = document.getElementById("checkoutModal");
   const scrim = document.getElementById("scrim");
+  if (window.AuraCheckout) window.AuraCheckout.ensureLoaded(true);
   renderOrderSummary();
   showCheckoutStep("form");
   modal.classList.add("open");
