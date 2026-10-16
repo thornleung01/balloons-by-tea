@@ -38,8 +38,10 @@
   }
 
   function safeHttpUrl(url) {
+    const raw = String(url || "").trim();
+    if (!raw) return null;
     try {
-      const u = new URL(String(url || ""), location.href);
+      const u = new URL(raw, location.href);
       return u.protocol === "https:" || u.protocol === "http:" ? u.href : null;
     } catch (e) { return null; }
   }
@@ -84,7 +86,8 @@
       ]);
       return (result || []).map((r) => ({
         author_name: r.name,
-        author_detail: r.tag || "",
+        // "Google review · 2 months ago" -> "2 months ago" (the source label is added when rendering)
+        author_detail: String(r.tag || "").replace(/^Google review[^a-z0-9]*/i, ""),
         rating: r.rating,
         body: r.text,
         source: "google",
