@@ -166,6 +166,8 @@ function injectProductExtrasSections() {
   // "Show on site" moves into Visibility.
   const activeField = pfEl("f-active").closest(".field");
   pfEl("pfVisibilityBody").prepend(activeField);
+  // Balloon colours section (js/admin-products-colours.js), after Options.
+  if (window.ProductColours) ProductColours.inject();
   // On a phone the live preview starts collapsed, above the save bar.
   if (window.matchMedia && window.matchMedia("(max-width: 860px)").matches) pfEl("pfPreview").open = false;
 }
@@ -334,6 +336,11 @@ function pfReadExtras(basePrice) {
 function collectProductExtrasPayload(payload) {
   const { errors, values } = pfReadExtras(Number(payload.price) || 0);
   if (errors.length) return { error: errors[0] };
+  if (window.ProductColours) {
+    const colours = ProductColours.read();
+    if (colours.error) return { error: colours.error };
+    Object.assign(values, colours.values);
+  }
   return { values };
 }
 
@@ -352,7 +359,8 @@ function productExtrasFormState() {
     sale: v("f-sale-price"), sku: v("f-sku"), stock: v("f-stock"),
     featured: pfEl("f-featured").checked, from: v("f-available-from"), until: v("f-available-until"), notice: v("f-min-notice"),
     tags: v("f-tags"), tagInput: v("f-tag-input"), seoTitle: v("f-seo-title"), seoDescription: v("f-seo-description"),
-    variants: pfVariantRows.map((r) => [r.name, r.price]), addons: pfAddonRows.map((r) => [r.name, r.price])
+    variants: pfVariantRows.map((r) => [r.name, r.price]), addons: pfAddonRows.map((r) => [r.name, r.price]),
+    colours: window.ProductColours ? ProductColours.state() : null
   };
 }
 
@@ -380,6 +388,7 @@ function loadProductExtrasIntoForm(row) {
   pfEl("pfVisibility").open = !!(r.featured || r.available_from || r.available_until || r.active === false || r.min_notice_days);
   pfEl("pfTags").open = parseTagList(r.tags).length > 0;
   pfEl("pfSeo").open = !!(r.seo_title || r.seo_description);
+  if (window.ProductColours) ProductColours.load(r);
   pfUpdateAll();
 }
 
@@ -603,6 +612,7 @@ function pfPhotoPreviewUrl(entry) {
 function pfPreviewItem() {
   const price = toNumberOrNull(pfEl("f-price").value) || 0;
   const { values } = pfReadExtras(price);
+  if (window.ProductColours) { const c = ProductColours.read(); if (c.values) Object.assign(values, c.values); }
   const images = (typeof currentPhotoEntries !== "undefined" ? currentPhotoEntries : []).map(pfPhotoPreviewUrl);
   const item = {
     id: currentEditId ? "sb-" + currentEditId : "preview",
@@ -636,6 +646,7 @@ function pfCardMarkup(item) {
       </div>
       <div class="product-body">
         <h3>${escapeHtml(item.name)}</h3>
+        ${window.AuraColours ? AuraColours.cardStripHtml(item) : ""}
         <div class="product-footer">
           ${productPriceHtml(item, (n) => formatCatalogMoney(n), escapeHtml)}
           <button type="button" class="add-btn${soldOut ? " is-sold-out" : ""}" tabindex="-1" aria-hidden="true"${soldOut ? " disabled" : ""}>${PF_ICONS.cart}</button>

@@ -1090,6 +1090,7 @@ function renderOrderDrawer() {
           <td class="order-item-name">${escapeHtml(l.name || "Item")}
             ${variant ? `<div class="order-item-sub">${escapeHtml(variant)}</div>` : ""}
             ${addons.map((a) => `<div class="order-item-sub">+ ${escapeHtml(typeof a === "object" ? a.name || "" : a)}${typeof a === "object" && orderAmountNumber(a.price) ? ` (${escapeHtml(formatOrderMoney(a.price))})` : ""}</div>`).join("")}
+            ${window.AuraColours ? AuraColours.orderLineColoursHtml(l) : ""}
           </td>
           <td class="num" data-label="Qty">${escapeHtml(String(l.qty || 1))}</td>
           <td class="num" data-label="Price">${escapeHtml(formatOrderMoney(l.unit_price))}</td>
@@ -1186,6 +1187,7 @@ function renderOrderDrawer() {
       <h3>Send a message</h3>
     </section>
 
+    ${order.colour_notes ? `<section class="order-drawer-section" id="orderDrawerColourNotes"><h3>Colour notes</h3><div class="order-field order-notes-text">${escapeHtml(order.colour_notes)}</div></section>` : ""}
     ${order.notes ? `<section class="order-drawer-section"><h3>Customer notes</h3><div class="order-field order-notes-text">${escapeHtml(order.notes)}</div></section>` : ""}
 
     <section class="order-drawer-section" id="orderDrawerPhotos" hidden><h3>Inspiration photos</h3></section>
@@ -1886,7 +1888,7 @@ async function exportOrdersCsv() {
 
   const header = ["Placed", "Ref", "Kind", "Name", "Phone", "Email", "Address", "Event Date", "Event Time", "Fulfilment",
     "Status", "Payment Status", "Total", "Total Amount", "Subtotal", "Delivery Fee", "Tax", "Delivery Area", "Deposit", "Amount Paid", "Balance Due", "Source",
-    "Items", "Summary", "Notes", "Admin Notes"];
+    "Items", "Colours", "Summary", "Notes", "Admin Notes"];
   const lines = [header.map(csvEscapeField).join(",")];
   rows.forEach((order) => {
     const balance = orderBalance(order);
@@ -1916,6 +1918,7 @@ async function exportOrdersCsv() {
       balance === null ? "" : balance.toFixed(2),
       order.source || "",
       orderItems(order).length ? orderItemsText(order) : "",
+      window.AuraColours ? AuraColours.orderColoursText(order) : "",
       orderSummaryBody(order),
       order.notes || "",
       order.admin_notes || ""

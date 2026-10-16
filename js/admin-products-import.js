@@ -131,7 +131,8 @@ const PRODUCT_CSV_FIELDS = [
   { key: "available_from", header: "Available From", aliases: ["start", "from", "start date", "available"] },
   { key: "available_until", header: "Available Until", aliases: ["end", "until", "end date", "expires"] },
   { key: "seo_title", header: "SEO Title", aliases: ["meta title", "search title"] },
-  { key: "seo_description", header: "SEO Description", aliases: ["meta description", "search description"] }
+  { key: "seo_description", header: "SEO Description", aliases: ["meta description", "search description"] },
+  { key: "colors", header: "Colours", aliases: ["colors", "colour", "color", "balloon colours", "balloon colors"] }
 ];
 
 /* Fields stored in columns from supabase-migrations/40-products.sql. */
@@ -333,6 +334,19 @@ function buildImportRows(table, mapping, ctx) {
     if (values.available_from && values.available_until && Date.parse(values.available_until) <= Date.parse(values.available_from)) {
       errors.push("Available Until must be after Available From");
     }
+    // Colours: names separated by | matched against the palette (Settings > Colours).
+    if (has("colors")) {
+      const pal = window.AdminColours ? AdminColours.palette() : [];
+      const found = [];
+      const unknown = [];
+      cell(r, "colors").split("|").map((s) => s.trim()).filter(Boolean).forEach((n) => {
+        const m = pal.find((p) => p.name.toLowerCase() === n.toLowerCase());
+        if (!m) unknown.push(n);
+        else if (!found.some((f) => f.name === m.name)) found.push({ name: m.name, hex: m.hex });
+      });
+      if (unknown.length) warnings.push(`Colour${unknown.length === 1 ? "" : "s"} not in your palette, skipped: ${unknown.join(", ")}`);
+      values.colors = found;
+    }
     if (has("seo_title")) values.seo_title = cell(r, "seo_title") || null;
     if (has("seo_description")) values.seo_description = cell(r, "seo_description") || null;
 
@@ -388,7 +402,8 @@ function productCsvRow(p) {
     available_from: formatCsvDate(p.available_from),
     available_until: formatCsvDate(p.available_until),
     seo_title: csvTextCell(p.seo_title || ""),
-    seo_description: csvTextCell(p.seo_description || "")
+    seo_description: csvTextCell(p.seo_description || ""),
+    colors: window.AuraColours ? AuraColours.normalizeColours(p.colors).map((c) => c.name).join(" | ") : ""
   };
   return PRODUCT_CSV_FIELDS.map((f) => byKey[f.key]);
 }
@@ -711,10 +726,22 @@ async function runCsvImport() {
   }
 
   const strip = (values) => {
-    if (productExtrasAvailable !== false) return values;
-    const copy = { ...values };
+    let copy = values;
+    // Colours need supabase-migrations/120-colours.sql; everything else is unaffected without it.
+    if ((productColoursAvailable === false || productExtrasAvailable === false) && "colors" in copy) {
+      copy = { ...copy };
+      delete copy.colors;
+      result.coloursDropped = true;
+    }
+    if (productExtrasAvailable !== false) return copy;
+    copy = { ...copy };
     PRODUCT_CSV_EXTRA_KEYS.forEach((k) => { if (k in copy) { delete copy[k]; result.extrasDropped = true; } });
     return copy;
+  };
+  // A missing column: colours alone (120 not run), or the older 40-products extras.
+  const noteMissingColumn = (error) => {
+    if (productColoursAvailable !== false && /colors|colours/i.test(error.message || "")) productColoursAvailable = false;
+    else productExtrasAvailable = false;
   };
 
   // New products: in batches of 25. Each lands at the end of its category.
@@ -734,7 +761,7 @@ async function runCsvImport() {
     let payload = batch.map(insertBody);
     let { error } = await client.from("products").insert(payload);
     if (error && isMissingProductColumnError(error)) {
-      productExtrasAvailable = false;
+      noteMissingColumn(error);
       payload = batch.map(insertBody);
       ({ error } = await client.from("products").insert(payload));
     }
@@ -750,7 +777,7 @@ async function runCsvImport() {
     await Promise.all(batch.map(async (r) => {
       let { error } = await mustAffect(client.from("products").update(strip(r.values)).eq("id", r.matchId));
       if (error && isMissingProductColumnError(error)) {
-        productExtrasAvailable = false;
+        noteMissingColumn(error);
         ({ error } = await mustAffect(client.from("products").update(strip(r.values)).eq("id", r.matchId)));
       }
       if (error) result.failed.push({ line: r.line, name: r.name, message: error.message });
@@ -772,6 +799,7 @@ async function runCsvImport() {
       ${result.failed.length ? `<li class="is-problem"><strong>${result.failed.length}</strong> couldn't be saved</li>` : ""}
     </ul>
     ${result.extrasDropped ? `<p class="a-inline-error" role="alert">SKU / sale price / stock / options / dates / tags / SEO weren't saved. ${escapeHtml(PRODUCT_MIGRATION_HINT)}</p>` : ""}
+    ${result.coloursDropped ? `<p class="a-inline-error" role="alert">Colours weren't saved. Run supabase-migrations/120-colours.sql in Supabase first.</p>` : ""}
     ${result.failed.length ? `<div class="csv-preview-scroll"><table class="csv-preview-table"><thead><tr><th>Row</th><th>Item</th><th>Problem</th></tr></thead><tbody>${result.failed.map((f) => `<tr class="is-error"><td>${f.line}</td><td>${escapeHtml(f.name)}</td><td>${escapeHtml(f.message)}</td></tr>`).join("")}</tbody></table></div>` : ""}
     <div class="modal-actions"><button type="button" class="btn btn-primary btn-block" id="csvDoneBtn">Done</button></div>`;
   document.getElementById("csvDoneBtn").addEventListener("click", closeCsvImport);
