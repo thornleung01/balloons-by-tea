@@ -131,12 +131,17 @@
     const subject = ref ? `Order ${ref}` : "My order";
     const text = ref ? `Hi! I have a question about my order ${ref}.` : "Hi! I have a question about my order.";
     const parts = [];
-    if (/^https:\/\/wa\.me\//.test(contact.whatsapp)) {
-      const sep = contact.whatsapp.includes("?") ? "&" : "?";
-      parts.push(`<a class="btn btn-primary" href="${escapeText(contact.whatsapp + sep + "text=" + encodeURIComponent(text))}" target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a>`);
+    // js/site-content.js rewrites every https://wa.me/ link on the page to
+    // the plain contact link, which would drop the prefilled message, so
+    // build the equivalent api.whatsapp.com link for a wa.me/<number> URL.
+    const wa = /^https:\/\/wa\.me\/(\d{6,15})(?:[/?#].*)?$/.exec(contact.whatsapp);
+    if (wa) {
+      parts.push(`<a class="btn btn-primary" href="${escapeText("https://api.whatsapp.com/send?phone=" + wa[1] + "&text=" + encodeURIComponent(text))}" target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a>`);
+    } else if (/^https:\/\//.test(contact.whatsapp)) {
+      parts.push(`<a class="btn btn-primary" href="${escapeText(contact.whatsapp)}" target="_blank" rel="noopener noreferrer">Message us on WhatsApp</a>`);
     }
     if (/^[^\s@]+@[^\s@]+$/.test(contact.email)) {
-      parts.push(`<a class="btn btn-outline" href="${escapeText("mailto:" + contact.email + "?subject=" + encodeURIComponent(subject))}">Email us</a>`);
+      parts.push(`<button type="button" class="btn btn-outline" data-order-mail="${escapeText("mailto:" + contact.email + "?subject=" + encodeURIComponent(subject))}">Email us</button>`);
     }
     return parts.join("");
   }
@@ -372,6 +377,9 @@
       });
     });
     root.querySelectorAll("[data-order-refresh]").forEach((btn) => btn.addEventListener("click", () => load(true)));
+    // A button, not a mailto: link: site-content.js rewrites the text of every
+    // mailto: link on the page to the bare address.
+    root.querySelectorAll("[data-order-mail]").forEach((btn) => btn.addEventListener("click", () => { window.location.href = btn.getAttribute("data-order-mail"); }));
     root.querySelectorAll("[data-order-print]").forEach((btn) => btn.addEventListener("click", () => window.print()));
     root.querySelectorAll("[data-order-cal]").forEach((btn) => btn.addEventListener("click", () => downloadCalendar(current)));
   }
