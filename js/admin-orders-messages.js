@@ -11,7 +11,8 @@
    send is recorded in the order's timeline (order_events, kind 'message').
 
    Placeholders: {name} (first name), {full_name}, {date}, {time}, {items},
-   {total}, {deposit}, {balance}, {ref}, {business}.
+   {total}, {deposit}, {balance}, {ref}, {business}, {link} (the customer's
+   order page; a line containing it is dropped when the order has no link).
 
    Exposes window.AdminOrderMessages = { buildPanel, renderEditor,
    templateLabel, fillTemplate }. Uses helpers from js/admin-core.js and
@@ -28,7 +29,7 @@
       key: "confirmation",
       label: "Confirmation",
       subject: "Your order {ref} is confirmed",
-      text: "Hi {name}, your balloon order {ref} with {business} is confirmed for {date}, {time}.\n\n{items}\n\nTotal: {total}\nBalance due: {balance}\n\nThank you, we can't wait!"
+      text: "Hi {name}, your balloon order {ref} with {business} is confirmed for {date}, {time}.\n\n{items}\n\nTotal: {total}\nBalance due: {balance}\n\nTrack your order: {link}\n\nThank you, we can't wait!"
     },
     {
       key: "reminder",
@@ -63,7 +64,8 @@
     { key: "balance", hint: "Balance still due" },
     { key: "ref", hint: "Order reference" },
     { key: "business", hint: "Your business name" },
-    { key: "review_link", hint: "Your Google review link (Settings > Reviews). Left out if not set" }
+    { key: "review_link", hint: "Your Google review link (Settings > Reviews). Left out if not set" },
+    { key: "link", hint: "Link to the customer's order page" }
   ];
 
   // A made-up order for the editor's live preview.
@@ -75,7 +77,7 @@
       event_on: ordersLocalIso(d), event_time: "14:00",
       items: [{ name: "Pastel balloon arch", qty: 1 }, { name: "Number balloons", qty: 2 }],
       total_amount: 240, deposit_amount: 60, amount_paid: 60,
-      summary: "Ref: AUR-SAMPLE"
+      summary: "Ref: AUR-SAMPLE", public_token: "sample-link"
     };
   }
 
@@ -149,12 +151,18 @@
       balance: balance !== null ? formatOrderMoney(balance) || ORDERS_CURRENCY + "0" : "to be confirmed",
       ref: orderRef(order) || "",
       business: businessName(),
-      review_link: reviewLink()
+      // The customer's order page, or "" when the order has no (or a revoked) link.
+      review_link: reviewLink(),
+      // The customer's order page, or "" when the order has no (or a revoked) link.
+      link: typeof adminOrderLinkUrl === "function" ? adminOrderLinkUrl(order) : ""
     };
+    // No link: drop any line that only exists to show it ("Track your order: {link}").
+    if (!values.link) text = String(text || "").replace(/^[^\n]*\{link\}[^\n]*\n?/gm, "");
     return dropEmptyReviewLink(String(text || ""), values.review_link)
       .replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(values, k) ? values[k] : m))
       .replace(/[ \t]+\n/g, "\n")
       .replace(/ {2,}/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
       .trim();
   }
 
