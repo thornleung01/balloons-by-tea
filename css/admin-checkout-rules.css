@@ -51,7 +51,7 @@
 .delivery-fee-editor-actions { display: flex; gap: var(--a-space-2); flex-wrap: wrap; }
 
 /* ===== Product form: minimum notice ===== */
-.pf-notice-row { display: flex; flex-direction: column; gap: var(--a-space-1); }
+.pf-notice-row { margin-top: var(--a-space-3); display: flex; flex-direction: column; gap: var(--a-space-1); }
 .pf-notice-row input { max-width: 160px; }
 
 /* ===== Orders: totals, balance ===== */
