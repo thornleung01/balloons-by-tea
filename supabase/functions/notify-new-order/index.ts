@@ -56,6 +56,7 @@ interface NormalizedOrder {
   notes: string;
   attachmentCount: number;
   source: string;
+  paymentReference: string;
 }
 
 type SendResult = { status: "sent" | "skipped" | "failed"; detail?: string };
@@ -166,6 +167,7 @@ function normalizeOrder(r: Json): NormalizedOrder {
     notes: str(r.notes, 8000),
     attachmentCount: attachments,
     source: str(r.source, 100),
+    paymentReference: str(r.payment_reference, 40),
   };
 }
 
@@ -530,7 +532,9 @@ async function notify(record: Json, test: boolean): Promise<Response> {
     } else {
       const tpl = await readCustomerSettings();
       const subject = (test ? "[TEST preview] " : "") + fillTemplate(tpl.subject, order);
-      const text = fillTemplate(tpl.body, order);
+      let text = fillTemplate(tpl.body, order);
+      // Payment reference from supabase-migrations/80-payments.sql; only present once that has been run.
+      if (order.paymentReference) text += `\n\nPayment reference: ${order.paymentReference}\nIf you pay by e-transfer, please put this reference in the message.`;
       const html = customerHtml(text);
       customer = await sendEmail(to, subject, html, text, ownerTo[0]);
     }
