@@ -40,13 +40,16 @@
       key: "thankyou",
       label: "Thank you + review request",
       subject: "Thank you from {business}",
-      text: "Hi {name}, thank you so much for choosing {business}! We hope you loved your balloons.\n\nIf you have a minute, a quick review would mean the world to us. Photos from the day are always welcome too!"
+      text: "Hi {name}, thank you so much for choosing {business}! We hope you loved your balloons.\n\nIf you have a minute, a quick review would mean the world to us: {review_link}\n\nPhotos from the day are always welcome too!"
     }
   ];
   const BUSINESS_KEY = "msg_business_name";
   const DEFAULT_BUSINESS = "Balloons by Tea";
   const settingKey = (key) => `msg_template_${key}`;
+  // Settings > Reviews (js/admin-reviews-settings.js). Read-only here: it fills {review_link}.
+  const REVIEW_URL_KEY = "review_google_url";
   const ALL_KEYS = [BUSINESS_KEY, ...TEMPLATES.map((t) => settingKey(t.key))];
+  const LOAD_KEYS = [...ALL_KEYS, REVIEW_URL_KEY];
 
   // Chips in the template editor (insert at the cursor).
   const PLACEHOLDERS = [
@@ -59,7 +62,8 @@
     { key: "deposit", hint: "Deposit amount" },
     { key: "balance", hint: "Balance still due" },
     { key: "ref", hint: "Order reference" },
-    { key: "business", hint: "Your business name" }
+    { key: "business", hint: "Your business name" },
+    { key: "review_link", hint: "Your Google review link (Settings > Reviews). Left out if not set" }
   ];
 
   // A made-up order for the editor's live preview.
@@ -81,7 +85,7 @@
   function loadSaved(force) {
     if (saved && !force) return Promise.resolve(saved);
     if (loading && !force) return loading;
-    loading = getSupabaseClient().from("site_settings").select("key,value").in("key", ALL_KEYS).then(({ data, error }) => {
+    loading = getSupabaseClient().from("site_settings").select("key,value").in("key", LOAD_KEYS).then(({ data, error }) => {
       loading = null;
       const map = {};
       if (!error) (data || []).forEach((r) => { map[r.key] = r.value == null ? "" : String(r.value); });
@@ -111,6 +115,21 @@
     return t ? t.label : String(key || "message");
   }
 
+  function reviewLink() {
+    const v = saved && saved[REVIEW_URL_KEY];
+    return v && v.trim() ? v.trim() : "";
+  }
+
+  /* With no review link saved, the sentence holding {review_link} is dropped
+     (and a line left empty by that) so the message never has a dangling colon. */
+  function dropEmptyReviewLink(text, link) {
+    if (link || !text.includes("{review_link}")) return text;
+    return text.split("\n").map((line) => {
+      if (!line.includes("{review_link}")) return line;
+      return line.split(/(?<=[.!?])\s+/).filter((s) => !s.includes("{review_link}")).join(" ");
+    }).join("\n").replace(/\n{3,}/g, "\n\n");
+  }
+
   /* Replaces {placeholders} with this order's details. Unknown
      placeholders are left as typed so a typo is visible. */
   function fillTemplate(text, order) {
@@ -129,9 +148,10 @@
       deposit: deposit !== null ? formatOrderMoney(deposit) : "to be confirmed",
       balance: balance !== null ? formatOrderMoney(balance) || ORDERS_CURRENCY + "0" : "to be confirmed",
       ref: orderRef(order) || "",
-      business: businessName()
+      business: businessName(),
+      review_link: reviewLink()
     };
-    return String(text || "")
+    return dropEmptyReviewLink(String(text || ""), values.review_link)
       .replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(values, k) ? values[k] : m))
       .replace(/[ \t]+\n/g, "\n")
       .replace(/ {2,}/g, " ")
