@@ -9,7 +9,7 @@ Nothing breaks if you skip a step. Each new feature quietly falls back to how th
 ## Before you start (2 minutes)
 
 1. Open the admin page, go to **Settings** and press **Download backup**. Keep that file somewhere safe.
-2. Don't run `supabase-setup.sql` on its own again afterwards unless you also run the update files. The new `supabase-all.sql` is the safe thing to run.
+2. Use `supabase-all.sql` for the database update (Step 1). It already includes the original setup file. Running the original `supabase-setup.sql` again later is also safe now: it no longer undoes the newer staff, payment or product rules (this was tested).
 
 ---
 
