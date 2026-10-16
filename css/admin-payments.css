@@ -1,0 +1,90 @@
+/* Payments, e-transfer matching and quote follow-ups (admin).
+   Uses only admin tokens (css/admin-tokens.css); no colours of its own.
+   JS: js/admin-payments.js, js/admin-payments-settings.js, js/admin-quotes.js
+   and the "Quotes waiting for a reply" card in js/admin-overview.js. */
+
+/* ----- Order drawer: Record payment ----- */
+.pay-summary { margin: 0 0 var(--a-space-3); font-size: var(--a-text-base); font-weight: var(--a-weight-semibold); color: var(--a-text); font-variant-numeric: tabular-nums; }
+.pay-quick { display: flex; flex-wrap: wrap; gap: var(--a-space-2); margin-bottom: var(--a-space-3); }
+.pay-quick .orders-export-btn { min-height: var(--a-tap); }
+.pay-form .order-money-grid { margin-bottom: var(--a-space-2); }
+.pay-warning { margin: var(--a-space-2) 0 0; }
+.pay-warning[hidden] { display: none; }
+.pay-form .order-drawer-actions .orders-export-btn { min-height: var(--a-tap); }
+.pay-history { margin-top: var(--a-space-4); }
+.pay-history-title { margin: 0 0 var(--a-space-2); font-size: var(--a-text-sm); color: var(--a-text-soft); }
+.pay-list { list-style: none; margin: 0 0 var(--a-space-3); padding: 0; display: flex; flex-direction: column; }
+.pay-item { display: flex; align-items: center; justify-content: space-between; gap: var(--a-space-2); min-height: 40px; padding: var(--a-space-1) 0; font-size: var(--a-text-sm); color: var(--a-text); }
+.pay-item + .pay-item { border-top: var(--a-border-w) solid var(--a-border); }
+.pay-item.is-reversed .pay-item-main { color: var(--a-text-soft); text-decoration: line-through; }
+.pay-item-note { color: var(--a-text-soft); }
+.pay-skel { width: 60%; }
+.pay-history [data-pay-undo] { min-height: var(--a-tap); }
+
+/* ----- Awaiting payment rows ----- */
+.order-row-pay { min-height: var(--a-tap); display: inline-flex; align-items: center; padding-inline: var(--a-space-1); }
+
+/* ----- Match e-transfers ----- */
+.orders-match {
+  margin: 0 0 var(--a-space-4); padding: var(--a-space-4);
+  background: var(--a-surface-sunken); border: var(--a-border-w) solid var(--a-border); border-radius: var(--a-radius-lg);
+}
+.orders-match[hidden] { display: none; }
+.pay-match-heading { margin: 0 0 var(--a-space-1); }
+.pay-match-label { display: block; margin: var(--a-space-2) 0 var(--a-space-1); font-size: var(--a-text-sm); font-weight: var(--a-weight-semibold); color: var(--a-text-soft); }
+.pay-match-text-input { width: 100%; min-height: 8rem; font-family: var(--a-font-ui); }
+.pay-match-date { display: inline-flex; align-items: center; gap: var(--a-space-2); font-size: var(--a-text-sm); font-weight: var(--a-weight-semibold); color: var(--a-text-soft); }
+.pay-match-date input {
+  min-height: var(--a-tap); padding: 0 var(--a-space-2); font: inherit; font-size: var(--a-text-base); font-weight: var(--a-weight-regular);
+  border: var(--a-border-w) solid var(--a-border-strong); border-radius: var(--a-radius-sm); background: var(--a-surface); color: var(--a-text);
+}
+.pay-match-title { margin: var(--a-space-4) 0 var(--a-space-1); font-size: var(--a-text-base); }
+.pay-match-list, .pay-unmatched { list-style: none; margin: var(--a-space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--a-space-2); }
+.pay-match {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--a-space-2) var(--a-space-3);
+  padding: var(--a-space-2) var(--a-space-3); background: var(--a-surface); border: var(--a-border-w) solid var(--a-border); border-radius: var(--a-radius-sm);
+}
+.pay-match.is-done { border-color: var(--a-success-line); background: var(--a-success-bg); }
+.pay-match-pick { display: flex; align-items: center; gap: var(--a-space-2); min-height: var(--a-tap); min-width: 0; cursor: pointer; }
+.pay-match-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--a-space-1) var(--a-space-2); min-width: 0; }
+.pay-match-amount { display: flex; flex-direction: column; gap: 2px; font-size: var(--a-text-xs); font-weight: var(--a-weight-semibold); color: var(--a-text-soft); }
+.pay-match-amount input {
+  width: 8rem; min-height: var(--a-tap); padding: 0 var(--a-space-2) 0 28px; font: inherit; font-size: var(--a-text-base); font-variant-numeric: tabular-nums;
+  border: var(--a-border-w) solid var(--a-border-strong); border-radius: var(--a-radius-sm); background: var(--a-surface); color: var(--a-text);
+}
+.pay-match [data-match-record] { min-height: var(--a-tap); }
+.pay-match-warn { grid-column: 1 / -1; margin: 0; padding-left: var(--a-space-5); font-size: var(--a-text-sm); color: var(--a-warning-fg); }
+.pay-match .form-status { grid-column: 1 / -1; margin: 0; }
+.pay-match .form-status:empty { display: none; }
+.pay-match-text { grid-column: 1 / -1; margin: 0; font-size: var(--a-text-xs); color: var(--a-text-soft); overflow-wrap: anywhere; }
+.pay-unmatched li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--a-space-1) var(--a-space-2); padding: var(--a-space-2) var(--a-space-3); font-size: var(--a-text-sm); background: var(--a-surface); border: var(--a-border-w) dashed var(--a-border-strong); border-radius: var(--a-radius-sm); }
+.pay-unmatched-text { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; color: var(--a-text); }
+.pay-unmatched-amount { font-weight: var(--a-weight-bold); font-variant-numeric: tabular-nums; }
+.pay-empty { padding-block: var(--a-space-5); }
+@media (max-width: 640px) {
+  .pay-match { grid-template-columns: minmax(0, 1fr) auto; }
+  .pay-match-amount { grid-column: 1; }
+  .pay-match [data-match-record] { grid-column: 2; align-self: end; }
+}
+
+/* ----- Overview: Quotes waiting for a reply ----- */
+.ov-head-group { display: inline-flex; align-items: center; gap: var(--a-space-2); }
+.ov-count { margin: 0; }
+.ov-quotes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ov-quote {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--a-space-1) var(--a-space-3);
+  padding: var(--a-space-2) 0;
+}
+.ov-quote + .ov-quote { border-top: var(--a-border-w) solid var(--a-border); }
+.ov-quote-main {
+  display: flex; flex-direction: column; min-width: 0; min-height: var(--a-tap); justify-content: center; padding: 0 var(--a-space-1);
+  text-align: left; border: none; background: none; color: inherit; border-radius: var(--a-radius-sm);
+}
+.ov-quote-main:hover { background: var(--a-surface-sunken); }
+.ov-quote-age { justify-self: end; white-space: nowrap; }
+.ov-quote-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--a-space-2); }
+.ov-quote-actions .btn { min-height: var(--a-tap); }
+
+/* ----- Settings: Payments ----- */
+.pay-settings .field + .field { margin-top: var(--a-space-4); }
+.pay-settings textarea { width: 100%; }

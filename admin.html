@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="css/admin-content.css"/>
 <link rel="stylesheet" href="css/admin-shell.css"/>
 <link rel="stylesheet" href="css/admin-notifications.css"/>
+<link rel="stylesheet" href="css/admin-payments.css"/>
 <link rel="stylesheet" href="css/admin-safety.css"/>
 <link rel="stylesheet" href="css/admin-products.css"/>
 <link rel="stylesheet" href="css/admin-ui.css"/>
@@ -162,7 +163,10 @@
         <div class="ov-card ov-stat" id="ovRevenue"></div>
       </div>
       <div class="overview-grid" id="overviewGrid">
-        <div class="ov-card" id="ovEvents"></div>
+        <div class="overview-side">
+          <div class="ov-card" id="ovEvents"></div>
+          <div class="ov-card" id="ovQuotes"></div>
+        </div>
         <div class="overview-side">
           <div class="ov-card" id="ovHeadsUp"></div>
           <div class="ov-card" id="ovTopProducts"></div>
@@ -310,11 +314,14 @@
             <button type="button" class="orders-filter-btn active" data-orders-view="list" aria-pressed="true">List</button>
             <button type="button" class="orders-filter-btn" data-orders-view="calendar" aria-pressed="false">Calendar</button>
           </div>
+          <button type="button" class="orders-export-btn" id="ordersMatchBtn" aria-expanded="false" aria-controls="ordersMatchTool">Match e-transfers</button>
           <button type="button" class="orders-export-btn" id="exportOrdersCsvBtn">Export CSV</button>
         </div>
       </div>
       <!-- Admin-only notices (missing migration, live updates) -->
       <div id="ordersNotices"></div>
+      <!-- Match e-transfers tool, rendered by js/admin-payments.js -->
+      <div id="ordersMatchTool" class="orders-match" hidden></div>
       <div id="ordersListView">
         <div class="orders-filter" id="ordersFilter" role="group" aria-label="Filter by status">
           <button type="button" class="orders-filter-btn active" data-status="all" aria-pressed="true">All <span class="orders-filter-count" data-count-for="all"></span></button>
@@ -327,6 +334,7 @@
         <div class="orders-filter orders-payment-filter" id="ordersPaymentFilter" role="group" aria-label="Filter by payment" hidden>
           <button type="button" class="orders-filter-btn active" data-payment="all" aria-pressed="true">Any payment</button>
           <button type="button" class="orders-filter-btn" data-payment="balance_due" aria-pressed="false">Balance due <span class="orders-filter-count" data-pay-count-for="balance_due"></span></button>
+          <button type="button" class="orders-filter-btn" data-payment="awaiting" aria-pressed="false" title="Event within 14 days and money still owing, soonest event first">Awaiting payment <span class="orders-filter-count" data-pay-count-for="awaiting"></span></button>
           <button type="button" class="orders-filter-btn" data-payment="unpaid" aria-pressed="false">Unpaid <span class="orders-filter-count" data-pay-count-for="unpaid"></span></button>
           <button type="button" class="orders-filter-btn" data-payment="deposit_paid" aria-pressed="false">Deposit paid <span class="orders-filter-count" data-pay-count-for="deposit_paid"></span></button>
           <button type="button" class="orders-filter-btn" data-payment="paid" aria-pressed="false">Paid <span class="orders-filter-count" data-pay-count-for="paid"></span></button>
@@ -791,14 +799,18 @@
 <script src="js/admin-nav.js"></script>
 <script src="js/admin-faq.js"></script>
 <script src="js/admin-settings.js"></script>
+<script src="js/admin-payments-core.js"></script>
 <script src="js/admin-orders.js"></script>
 <script src="js/admin-charts.js"></script>
 <script src="js/admin-analytics.js"></script>
 <script src="js/admin-orders-messages.js"></script>
 <script src="js/admin-orders-print.js"></script>
 <script src="js/admin-orders-calendar.js"></script>
+<script src="js/admin-payments.js"></script>
+<script src="js/admin-quotes.js"></script>
 <script src="js/admin-content-history.js"></script>
 <script src="js/admin-content-ui.js"></script>
+<script src="js/admin-payments-settings.js"></script>
 <script src="js/admin-content-alt.js"></script>
 
 <script src="js/admin-notifications.js"></script>
