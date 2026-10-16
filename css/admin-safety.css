@@ -257,6 +257,7 @@ body.role-staff .delete-order-btn,
 body.role-staff #orderBulkDeleteBtn,
 body.role-staff #cleanupOrderPhotosBtn,
 body.role-staff .order-photo-tools,
+body.role-staff :is(#customersExportBtn, .customers-owner-only),
 /* Anything an owner-only script marks */
 body.role-staff [data-owner-only],
 body.role-staff .safety-section,
