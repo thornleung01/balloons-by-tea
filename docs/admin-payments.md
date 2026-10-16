@@ -68,7 +68,7 @@ Before the SQL has been run the card counts from the day the order was placed an
 | Deposit shortcut (%) | `payment_deposit_percent` | 50 |
 | Follow up on quotes after (days) | `quote_followup_days` | 3 |
 
-These are stored with your site settings, which anyone can technically read. Only put in what customers are told anyway. The how-to-pay text is plain text; only `{reference}` and `{etransfer_email}` are filled in (by the customer's order page).
+These are stored with your site settings, which anyone can technically read. Only put in what customers are told anyway. The how-to-pay text is plain text; only `{reference}` and `{etransfer_email}` are filled in (by the customer's order page). Placeholders such as `{amount}` and `{name}` work only in the messages you send from the admin (Orders, Message templates), not in this text.
 
 ## For developers
 
