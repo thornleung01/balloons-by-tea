@@ -244,6 +244,17 @@ function orderTotalAmount(order) {
   return orderAmountNumber(order && order.total_amount);
 }
 
+/* The drawer's items-table footer. An order with a delivery fee or tax
+   (js/pricing.js, js/admin-checkout-rules.js) shows Subtotal / Delivery /
+   Tax / Total; every other order keeps the single Total row it always had. */
+function orderTotalsFootHtml(order, total) {
+  const rows = window.AdminCheckoutRules ? window.AdminCheckoutRules.orderTotalsRows(order) : [];
+  if (rows.length) {
+    return `<tfoot>${rows.map((r) => `<tr class="order-totals-line ${r.cls || ""}"><td class="order-items-total-label" colspan="3">${escapeHtml(r.label)}</td><td class="num" data-label="${escapeHtml(r.label)}">${escapeHtml(r.value)}</td></tr>`).join("")}</tfoot>`;
+  }
+  return total !== null ? `<tfoot><tr><td class="order-items-total-label" colspan="3">Total</td><td class="num" data-label="Total">${escapeHtml(formatOrderMoney(total))}</td></tr></tfoot>` : "";
+}
+
 /* Total minus what's been paid, or null when there's no numeric total. */
 function orderBalance(order) {
   const total = orderTotalAmount(order);
@@ -1121,7 +1132,7 @@ function renderOrderDrawer() {
           <td class="num" data-label="Total">${escapeHtml(formatOrderMoney(l.line_total))}</td>
         </tr>`;
       }).join("")}</tbody>
-      ${total !== null ? `<tfoot><tr><td class="order-items-total-label" colspan="3">Total</td><td class="num" data-label="Total">${escapeHtml(formatOrderMoney(total))}</td></tr></tfoot>` : ""}
+      ${orderTotalsFootHtml(order, total)}
     </table>`
     : (orderSummaryBody(order) ? `<div class="order-field order-summary-text">${escapeHtml(orderSummaryBody(order))}</div>` : `<p class="field-note">No items listed.</p>`);
 
@@ -1881,11 +1892,13 @@ async function exportOrdersCsv() {
   }
 
   const header = ["Placed", "Ref", "Kind", "Name", "Phone", "Email", "Address", "Event Date", "Event Time", "Fulfilment",
-    "Status", "Payment Status", "Total", "Total Amount", "Deposit", "Amount Paid", "Balance Due", "Source",
+    "Status", "Payment Status", "Total", "Total Amount", "Subtotal", "Delivery Fee", "Tax", "Delivery Area", "Deposit", "Amount Paid", "Balance Due", "Source",
     "Items", "Summary", "Notes", "Admin Notes"];
   const lines = [header.map(csvEscapeField).join(",")];
   rows.forEach((order) => {
     const balance = orderBalance(order);
+    // Legacy orders (no breakdown) leave Subtotal / Delivery Fee / Tax blank.
+    const parts = window.AuraPricing ? window.AuraPricing.orderBreakdown(order) : { hasBreakdown: false };
     lines.push([
       order.created_at || "",
       orderRef(order),
@@ -1901,6 +1914,10 @@ async function exportOrdersCsv() {
       order.payment_status || "",
       order.total || "",
       orderTotalAmount(order) === null ? "" : orderTotalAmount(order).toFixed(2),
+      parts.hasBreakdown ? parts.subtotal.toFixed(2) : "",
+      parts.hasBreakdown ? parts.deliveryFee.toFixed(2) : "",
+      parts.hasBreakdown ? parts.taxAmount.toFixed(2) : "",
+      parts.hasBreakdown ? (order.delivery_area || "") : "",
       orderAmountNumber(order.deposit_amount) === null ? "" : orderAmountNumber(order.deposit_amount).toFixed(2),
       orderAmountNumber(order.amount_paid) === null ? "" : orderAmountNumber(order.amount_paid).toFixed(2),
       balance === null ? "" : balance.toFixed(2),

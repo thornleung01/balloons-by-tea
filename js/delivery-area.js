@@ -33,6 +33,7 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
      there's no restriction (not configured, empty, missing, or failed). A
      failed load isn't cached, so the submit-time check retries once. */
   let areasPromise = null;
+  let areaInfo = new Map(); // fsa -> { fsa, label, fee, freeOver } (fee data needs migration 70)
   function loadAreas() {
     if (areasPromise) return areasPromise;
     areasPromise = fetchAreas().then((result) => {
@@ -52,10 +53,14 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
     try {
       const configured = typeof isSupabaseConfigured === "function" && isSupabaseConfigured();
       if (!configured) return { areas: null, failed: false };
-      const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/delivery_areas?select=fsa,label`, {
+      const get = (cols) => fetch(`${SUPABASE_CONFIG.url}/rest/v1/delivery_areas?select=${cols}`, {
         headers: { apikey: SUPABASE_CONFIG.anonKey, Accept: "application/json" },
         signal: controller ? controller.signal : undefined
       });
+      // fee / free_over come from supabase-migrations/70-checkout-rules.sql;
+      // without it the read is refused (400), so ask again for the old columns.
+      let res = await get("fsa,label,fee,free_over");
+      if (res.status === 400) res = await get("fsa,label");
       // Most often a 404: the table hasn't been created yet — expected
       // until the owner runs supabase-setup.sql, so stay quiet.
       if (!res.ok) return { areas: null, failed: true };
@@ -63,10 +68,17 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
       const rows = Array.isArray(data) ? data : [];
       if (!rows.length) return { areas: null, failed: false };
       const map = new Map();
+      areaInfo = new Map();
       rows.forEach((r) => {
         const fsa = normalizePostal(r && r.fsa).slice(0, 3);
-        if (fsa.length === 3) map.set(fsa, (r.label || "").trim());
+        if (fsa.length !== 3) return;
+        map.set(fsa, (r.label || "").trim());
+        const fee = Number(r.fee);
+        const freeOver = r.free_over != null && r.free_over !== "" ? Number(r.free_over) : null;
+        areaInfo.set(fsa, { fsa, label: (r.label || "").trim(), fee: isFinite(fee) && fee > 0 ? fee : 0, freeOver: freeOver != null && isFinite(freeOver) ? freeOver : null });
       });
+      // Tell the cart whether any area charges a fee (js/checkout-rules.js).
+      if (window.AuraCheckout) window.AuraCheckout.setAnyFee(Array.from(areaInfo.values()).some((a) => a.fee > 0));
       return { areas: map.size ? map : null, failed: false };
     } catch (err) {
       return { areas: null, failed: true };
@@ -144,6 +156,12 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
     }
   }
 
+  /* Hand the matched area (with its fee) to the cart; null clears it. The
+     checkout form only: a custom order has no cart total. */
+  function publishArea(info) {
+    if (window.AuraCheckout) window.AuraCheckout.setDeliveryArea(info);
+  }
+
   /* The core decision, shared by the live feedback and the submit guard.
      Returns { error, note, ok } (all empty when there's nothing to say). */
   async function evaluate(kind, form) {
@@ -164,6 +182,7 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
     const valueBeforeLoad = normalizePostal(input.value);
     const areas = await loadAreas();
     if (!areas) return {}; // check is off — never block
+    if (kind === "checkout") publishArea(null);
     // The customer may have corrected the code while the list was loading.
     // Re-run on what's in the field now (the list is cached, so this is
     // instant) instead of writing the old value back over their edit.
@@ -179,6 +198,7 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
     const fsa = compact.slice(0, 3);
     if (areas.has(fsa)) {
       const label = areas.get(fsa);
+      if (kind === "checkout") publishArea(areaInfo.get(fsa) || { fsa, label });
       return { ok: true, note: `Good news: we deliver to ${fsa}${label ? ` (${label})` : ""}.` };
     }
     return { error: `Sorry, ${fsa} is outside our delivery area.`, note: outOfAreaNote(kind) };
@@ -208,7 +228,7 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
     input.addEventListener("focus", preload, { once: true });
     if (form.elements.address && form.elements.address.addEventListener) form.elements.address.addEventListener("focus", preload, { once: true });
 
-    input.addEventListener("input", () => setMessages(kind));
+    input.addEventListener("input", () => { setMessages(kind); if (kind === "checkout") publishArea(null); });
     input.addEventListener("change", () => checkAndShow(kind, form));
     if (form.elements.address && kind === "checkout") {
       form.elements.address.addEventListener("change", () => {
@@ -224,7 +244,7 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
         });
       });
     }
-    form.addEventListener("reset", () => setMessages(kind));
+    form.addEventListener("reset", () => { setMessages(kind); if (kind === "checkout") publishArea(null); });
   }
 
   window.ORDER_GUARDS.push(async ({ form, kind }) => {
@@ -248,5 +268,5 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
   else init();
 
   // Exposed for the admin page / tests.
-  window.DeliveryArea = { normalizePostal, formatPostal, POSTAL_RE };
+  window.DeliveryArea = { normalizePostal, formatPostal, POSTAL_RE, load: loadAreas };
 })();
