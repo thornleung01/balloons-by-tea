@@ -41,8 +41,9 @@
     { name: "order_events", orderBy: "id" },
     { name: "content_history", orderBy: "id" },
     { name: "photo_meta", orderBy: "url" },
-    // Reviews (110-reviews.sql): backed up; restore: false until admin_restore_rows() whitelists it.
-    { name: "reviews", orderBy: "id", restore: false },
+    // Reviews (110-reviews.sql) and customer notes (90-customers.sql).
+    { name: "reviews", orderBy: "id" },
+    { name: "customer_notes", orderBy: "customer_key" },
     // Backed up for the record, but NEVER restored (restore: false): putting
     // role rows back could hand out admin access, and the activity log must
     // not be rewritable. admin_restore_rows() refuses both as well.
@@ -334,7 +335,7 @@
   }
 
   // Tables from other features: only worth listing when they exist.
-  const EXTRA_TABLE_NAMES = new Set(["order_events", "content_history", "photo_meta", "admin_users", "audit_log"]);
+  const EXTRA_TABLE_NAMES = new Set(["order_events", "content_history", "photo_meta", "reviews", "customer_notes", "admin_users", "audit_log"]);
 
   /* Reads everything into one backup object. Used by "Download backup" and
      by Restore's automatic safety-net backup. onStatus(message) receives

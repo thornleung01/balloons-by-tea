@@ -17,10 +17,15 @@
 --   5. supabase-migrations/40-products.sql
 --   6. supabase-migrations/50-analytics.sql
 --   7. supabase-migrations/60-content.sql
+--   8. supabase-migrations/70-checkout-rules.sql
+--   9. supabase-migrations/90-customers.sql
+--   10. supabase-migrations/100-order-link.sql
+--   11. supabase-migrations/110-reviews.sql
+--   12. supabase-migrations/120-colours.sql
 -- ==========================================================================
 
 -- ==========================================================================
--- PART 1 of 7: supabase-setup.sql (base schema)
+-- PART 1 of 12: supabase-setup.sql (base schema)
 -- (verbatim copy of supabase-setup.sql)
 -- ==========================================================================
 
@@ -1671,7 +1676,7 @@ create trigger orders_check_attachments
   execute function public.orders_check_attachments();
 
 -- ==========================================================================
--- PART 2 of 7: supabase-migrations/10-orders-v2.sql
+-- PART 2 of 12: supabase-migrations/10-orders-v2.sql
 -- (verbatim copy of supabase-migrations/10-orders-v2.sql)
 -- ==========================================================================
 
@@ -2010,7 +2015,7 @@ end;
 $$;
 
 -- ==========================================================================
--- PART 3 of 7: supabase-migrations/20-notifications.sql
+-- PART 3 of 12: supabase-migrations/20-notifications.sql
 -- (verbatim copy of supabase-migrations/20-notifications.sql)
 -- ==========================================================================
 
@@ -2224,7 +2229,7 @@ grant execute on function public.set_notify_config(text, text) to authenticated;
 grant execute on function public.notify_setup_status() to authenticated;
 
 -- ==========================================================================
--- PART 4 of 7: supabase-migrations/30-safety.sql
+-- PART 4 of 12: supabase-migrations/30-safety.sql
 -- (verbatim copy of supabase-migrations/30-safety.sql)
 -- ==========================================================================
 
@@ -2818,7 +2823,7 @@ declare
     'faq_items', 'layout_overrides', 'layout_overrides_history',
     'analytics_events', 'blocked_dates', 'delivery_areas', 'gallery_items',
     -- Added by other admin features; skipped until they exist.
-    'order_events', 'content_history', 'photo_meta'
+    'order_events', 'content_history', 'photo_meta', 'reviews', 'customer_notes'
     -- Deliberately NOT restorable: admin_users (restoring role rows could
     -- grant admin access) and audit_log (the activity record must not be
     -- rewritable). Both are backed up read-only. rate_limit_secret,
@@ -3006,7 +3011,7 @@ revoke all on function public.admin_restore_rows(text, jsonb, text, text) from p
 grant execute on function public.admin_restore_rows(text, jsonb, text, text) to authenticated;
 
 -- ==========================================================================
--- PART 5 of 7: supabase-migrations/40-products.sql
+-- PART 5 of 12: supabase-migrations/40-products.sql
 -- (verbatim copy of supabase-migrations/40-products.sql)
 -- ==========================================================================
 
@@ -3115,7 +3120,7 @@ create policy "Public can read products"
   );
 
 -- ==========================================================================
--- PART 6 of 7: supabase-migrations/50-analytics.sql
+-- PART 6 of 12: supabase-migrations/50-analytics.sql
 -- (verbatim copy of supabase-migrations/50-analytics.sql)
 -- ==========================================================================
 
@@ -3372,7 +3377,7 @@ create index if not exists analytics_events_traffic_source_idx
   where metadata ? 'traffic_source';
 
 -- ==========================================================================
--- PART 7 of 7: supabase-migrations/60-content.sql
+-- PART 7 of 12: supabase-migrations/60-content.sql
 -- (verbatim copy of supabase-migrations/60-content.sql)
 -- ==========================================================================
 
@@ -3511,6 +3516,1040 @@ drop trigger if exists photo_meta_touch on public.photo_meta;
 create trigger photo_meta_touch
   before update on public.photo_meta
   for each row execute function public.photo_meta_touch();
+
+-- ==========================================================================
+-- PART 8 of 12: supabase-migrations/70-checkout-rules.sql
+-- (verbatim copy of supabase-migrations/70-checkout-rules.sql)
+-- ==========================================================================
+
+-- ==========================================================================
+-- 70-checkout-rules.sql — Minimum notice, delivery fee by area, tax fields
+-- ==========================================================================
+-- Used by js/pricing.js, js/checkout-rules.js, the public cart / checkout /
+-- custom-order forms, and the admin Products, Delivery, Settings and Orders
+-- tabs. Run it in the Supabase SQL editor AFTER supabase-setup.sql and
+-- 10-orders-v2.sql (it needs public.products, public.delivery_areas,
+-- public.orders, public.site_settings and public.is_admin()).
+--
+-- Safe to re-run: every column is `add column if not exists`, every
+-- constraint is drop-then-add (`not valid`, same reasoning as
+-- supabase-setup.sql: enforced on every new write without failing on an odd
+-- legacy row), and the function is `create or replace`. Purely additive:
+-- nothing is renamed, dropped or rewritten.
+--
+-- Until this has been run, nothing breaks:
+--   - the public checkout notices the new orders columns are missing and
+--     resends the order without them (the totals are still in `total`,
+--     `total_amount` and the summary text);
+--   - the admin shows a notice in the places that need the new columns.
+-- Nothing changes for customers until the owner sets the rules in the admin
+-- Settings tab ("Orders") and the Delivery tab.
+--
+-- What this adds:
+--   1. products.min_notice_days   (null = use the site default)
+--   2. delivery_areas.fee / free_over  (fee 0 = free; free_over null = never
+--      free by cart size)
+--   3. orders.subtotal / delivery_fee / tax_amount / delivery_area. The
+--      existing total_amount stays the FINAL total (items + delivery + tax).
+--   4. A BEFORE INSERT trigger, orders_checkout_rules_guard, that rejects a
+--      customer's order whose event date is sooner than today + the minimum
+--      notice, and tidies the new money fields on customer inserts.
+--
+-- Site settings (site_settings rows; no row = the rule is off):
+--   min_notice_days_default   whole days, 0 or missing = off
+--   tax_mode                  'none' | 'included' | 'added'  (default none)
+--   tax_rate                  percent, e.g. 13
+--   tax_label                 e.g. HST
+--   tax_number                optional business number for receipts
+-- The settings are plain site_settings rows, so they need no schema change.
+
+-- 0. Prerequisite check ---------------------------------------------------
+
+-- The insert guard below reads orders.event_on and orders.items from
+-- 10-orders-v2.sql. Stop with a clear message rather than install a trigger
+-- that would then break every checkout.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'orders' and column_name = 'event_on'
+  ) then
+    raise exception 'Run supabase-migrations/10-orders-v2.sql before 70-checkout-rules.sql.';
+  end if;
+end
+$$;
+
+-- 1. Products -------------------------------------------------------------
+
+alter table public.products add column if not exists min_notice_days int;
+
+alter table public.products drop constraint if exists products_min_notice_check;
+alter table public.products add constraint products_min_notice_check
+  check (min_notice_days is null or (min_notice_days >= 0 and min_notice_days <= 365)) not valid;
+
+-- 2. Delivery areas -------------------------------------------------------
+
+alter table public.delivery_areas add column if not exists fee numeric(10,2) not null default 0;
+alter table public.delivery_areas add column if not exists free_over numeric(10,2);
+
+alter table public.delivery_areas drop constraint if exists delivery_areas_fee_check;
+alter table public.delivery_areas add constraint delivery_areas_fee_check
+  check (fee >= 0 and fee <= 100000 and (free_over is null or (free_over >= 0 and free_over <= 1000000))) not valid;
+
+-- 3. Orders ---------------------------------------------------------------
+
+-- Items total before delivery and tax. null on orders placed before this
+-- existed (the admin falls back to total_amount for those).
+alter table public.orders add column if not exists subtotal numeric(10,2);
+alter table public.orders add column if not exists delivery_fee numeric(10,2) not null default 0;
+-- Tax charged on top ('added') or contained in the total ('included').
+alter table public.orders add column if not exists tax_amount numeric(10,2) not null default 0;
+-- The FSA (first three characters of the postal code) the fee was based on.
+alter table public.orders add column if not exists delivery_area text;
+
+alter table public.orders drop constraint if exists orders_checkout_amounts_check;
+alter table public.orders add constraint orders_checkout_amounts_check
+  check ((subtotal is null or subtotal >= 0) and delivery_fee >= 0 and tax_amount >= 0) not valid;
+
+-- 4. Insert guard ---------------------------------------------------------
+
+-- Anyone can insert an order and the insert policy can't restrict columns,
+-- so the server repeats the one rule that matters here: the minimum notice.
+-- For every insert that isn't the admin:
+--   - the new money fields are kept sane (negative or absurd values reset);
+--   - when event_on (or, failing that, the old free-text event_date) is a
+--     real date, it must be at least min notice days away. The notice is the
+--     site default (site_settings.min_notice_days_default) and, for a
+--     'checkout' order, the largest min_notice_days of the products in
+--     items[] (product_id like 'sb-12' or 12). Custom orders use only the
+--     site default.
+-- It never rejects an order with no event date, never rejects when the
+-- settings are missing or unreadable, and gives every browser a day of
+-- slack: "today" here is the UTC date minus one, so a customer in any time
+-- zone who picked a date their own browser allowed is not turned away.
+-- Raises 'order_notice_required' (P0001), which js/app.js turns into a
+-- friendly message. security definer + empty search_path, same hardening as
+-- the other order triggers.
+create or replace function public.orders_checkout_rules_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_notice int := 0;
+  v_raw text;
+  v_line jsonb;
+  v_pid text;
+  v_prod int;
+  v_day date;
+  v_today date;
+  v_earliest date;
+begin
+  if coalesce(public.is_admin(), false) then
+    return new;
+  end if;
+
+  if new.subtotal is not null and (new.subtotal < 0 or new.subtotal > 1000000) then
+    new.subtotal := null;
+  end if;
+  if new.delivery_fee is null or new.delivery_fee < 0 or new.delivery_fee > 100000 then
+    new.delivery_fee := 0;
+  end if;
+  if new.tax_amount is null or new.tax_amount < 0 or new.tax_amount > 1000000 then
+    new.tax_amount := 0;
+  end if;
+  new.delivery_area := pg_catalog.left(new.delivery_area, 20);
+
+  -- The date to check. orders_v2_insert_guard fills event_on from the old
+  -- text date, but it runs after this trigger, so do the same lookup here.
+  v_day := new.event_on;
+  if v_day is null then
+    begin
+      v_day := public.orders_parse_event_date(new.event_date);
+    exception when others then
+      v_day := null;
+    end;
+  end if;
+  if v_day is null then
+    return new;
+  end if;
+
+  begin
+    select s.value into v_raw
+      from public.site_settings s
+     where s.key = 'min_notice_days_default';
+    if v_raw is not null and pg_catalog.btrim(v_raw) ~ '^[0-9]{1,3}$' then
+      v_notice := pg_catalog.btrim(v_raw)::int;
+    end if;
+
+    if new.kind = 'checkout'
+       and new.items is not null
+       and pg_catalog.jsonb_typeof(new.items) = 'array'
+       and pg_catalog.jsonb_array_length(new.items) <= 100 then
+      for v_line in select * from pg_catalog.jsonb_array_elements(new.items) loop
+        if pg_catalog.jsonb_typeof(v_line) <> 'object' then
+          continue;
+        end if;
+        v_pid := pg_catalog.regexp_replace(
+          coalesce(v_line->>'product_id', v_line->>'id', ''), '^sb-', '');
+        if v_pid ~ '^[0-9]{1,15}$' then
+          select p.min_notice_days into v_prod
+            from public.products p
+           where p.id = v_pid::bigint;
+          if v_prod is not null and v_prod > v_notice then
+            v_notice := v_prod;
+          end if;
+        end if;
+      end loop;
+    end if;
+  exception when others then
+    -- A missing table or column, a bad value: skip the rule, never block.
+    return new;
+  end;
+
+  if v_notice > 0 then
+    v_today := (pg_catalog.timezone('utc', pg_catalog.now()))::date - 1;
+    v_earliest := v_today + v_notice;
+    if v_day < v_earliest then
+      raise exception 'order_notice_required'
+        using errcode = 'P0001',
+              hint = 'This order needs ' || v_notice || ' days notice.';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.orders_checkout_rules_guard() from public;
+
+drop trigger if exists orders_checkout_rules_guard on public.orders;
+create trigger orders_checkout_rules_guard
+  before insert on public.orders
+  for each row
+  execute function public.orders_checkout_rules_guard();
+
+-- ==========================================================================
+-- PART 9 of 12: supabase-migrations/90-customers.sql
+-- (verbatim copy of supabase-migrations/90-customers.sql)
+-- ==========================================================================
+
+-- ==========================================================================
+-- 90-customers.sql — Customers tab: private notes, tags and "do not contact"
+-- ==========================================================================
+-- Run in Supabase: Dashboard -> SQL Editor -> New query -> paste this whole
+-- file -> Run. Run it AFTER supabase-setup.sql (it uses public.is_admin()), and
+-- preferably after 30-safety.sql too (public.is_staff_or_admin(), so staff
+-- can keep notes; without it only the owner can). Safe to re-run: if not
+-- exists / create or replace / drop ... if exists only. It never drops a
+-- table or a column and never edits a row of your shop data.
+--
+-- There is no customers table on purpose: a customer is worked out in the
+-- browser from the orders (same phone number or same email = same person).
+-- This file only adds the one small table that remembers what YOU typed
+-- about a customer:
+--
+--   public.customer_notes
+--     customer_key    text primary key. Looks like 'phone:6475550123' (last
+--                     10 digits), 'email:ann@example.com' or 'order:123'
+--                     (an order with no phone and no email). Chosen by
+--                     js/admin-customers.js; see docs/admin-customers.md.
+--     notes           private free text.
+--     tags            text[]  ('VIP', 'allergic to latex', ...).
+--     do_not_contact  boolean, shows a warning and disables the WhatsApp and
+--                     email buttons in the customer panel.
+--     updated_at      set by a trigger.
+--     updated_by      set by a trigger from the login email.
+--
+-- Access: the owner and staff can read, add and edit (staff may keep notes
+-- on customers, like they can on orders). Only the owner can delete.
+-- Nobody who is not logged in as owner/staff can see it (the public site
+-- never reads this table).
+--
+-- Until this file has been run the Customers tab still lists and searches
+-- customers (read only); the notes box says "run supabase-migrations/
+-- 90-customers.sql first".
+
+-- --------------------------------------------------------------------------
+-- 1. Table
+-- --------------------------------------------------------------------------
+
+create table if not exists public.customer_notes (
+  customer_key text primary key,
+  notes text not null default '',
+  tags text[] not null default '{}',
+  do_not_contact boolean not null default false,
+  updated_at timestamptz not null default now(),
+  updated_by text not null default ''
+);
+
+alter table public.customer_notes add column if not exists notes text not null default '';
+alter table public.customer_notes add column if not exists tags text[] not null default '{}';
+alter table public.customer_notes add column if not exists do_not_contact boolean not null default false;
+alter table public.customer_notes add column if not exists updated_at timestamptz not null default now();
+alter table public.customer_notes add column if not exists updated_by text not null default '';
+
+-- Sanity limits so a bad client can't store something huge.
+alter table public.customer_notes drop constraint if exists customer_notes_limits;
+alter table public.customer_notes add constraint customer_notes_limits check (
+  char_length(customer_key) between 1 and 200
+  and char_length(notes) <= 20000
+  and coalesce(array_length(tags, 1), 0) <= 50
+) not valid;
+
+alter table public.customer_notes enable row level security;
+
+-- --------------------------------------------------------------------------
+-- 2. Policies (owner + staff read/write, owner-only delete)
+-- --------------------------------------------------------------------------
+
+-- Staff access needs public.is_staff_or_admin() from 30-safety.sql. If that
+-- file has not been run yet, only the owner gets access for now; re-run this
+-- file after running 30-safety.sql to add staff.
+do $$
+declare
+  v_check text := case
+    when pg_catalog.to_regprocedure('public.is_staff_or_admin()') is not null then 'public.is_staff_or_admin()'
+    else 'public.is_admin()'
+  end;
+begin
+  if v_check = 'public.is_admin()' then
+    raise notice '90-customers: 30-safety.sql not installed yet, only the owner can use customer notes (re-run this file after 30-safety.sql to add staff)';
+  end if;
+
+  drop policy if exists "Staff and owner can read customer notes" on public.customer_notes;
+  execute pg_catalog.format('create policy "Staff and owner can read customer notes" on public.customer_notes for select to authenticated using (%s)', v_check);
+
+  drop policy if exists "Staff and owner can add customer notes" on public.customer_notes;
+  execute pg_catalog.format('create policy "Staff and owner can add customer notes" on public.customer_notes for insert to authenticated with check (%s)', v_check);
+
+  drop policy if exists "Staff and owner can edit customer notes" on public.customer_notes;
+  execute pg_catalog.format('create policy "Staff and owner can edit customer notes" on public.customer_notes for update to authenticated using (%s) with check (%s)', v_check, v_check);
+end
+$$;
+
+drop policy if exists "Admin can delete customer notes" on public.customer_notes;
+create policy "Admin can delete customer notes"
+  on public.customer_notes for delete
+  to authenticated
+  using (public.is_admin());
+
+revoke all on public.customer_notes from anon;
+grant select, insert, update, delete on public.customer_notes to authenticated;
+
+-- --------------------------------------------------------------------------
+-- 3. Trigger: keep updated_at / updated_by honest
+-- --------------------------------------------------------------------------
+-- The browser never sets these two columns; whatever it sends is replaced.
+
+create or replace function public.customer_notes_stamp()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  new.updated_at := pg_catalog.now();
+  new.updated_by := coalesce(pg_catalog.lower(auth.email()), '');
+  new.customer_key := pg_catalog.btrim(new.customer_key);
+  new.notes := coalesce(new.notes, '');
+  new.tags := coalesce(new.tags, '{}');
+  return new;
+end;
+$$;
+
+revoke all on function public.customer_notes_stamp() from public, anon, authenticated;
+
+drop trigger if exists customer_notes_stamp on public.customer_notes;
+create trigger customer_notes_stamp
+  before insert or update on public.customer_notes
+  for each row execute function public.customer_notes_stamp();
+
+-- --------------------------------------------------------------------------
+-- 4. Activity log (only if 30-safety.sql has been run)
+-- --------------------------------------------------------------------------
+-- Records who changed a customer's notes, same as products and orders. Skipped
+-- quietly when the activity log is not installed; re-run this file after
+-- running 30-safety.sql to add it.
+
+do $$
+begin
+  if pg_catalog.to_regprocedure('public.audit_log_capture()') is not null
+     and pg_catalog.to_regclass('public.audit_log') is not null then
+    drop trigger if exists audit_log_capture on public.customer_notes;
+    create trigger audit_log_capture
+      after insert or update or delete on public.customer_notes
+      for each row execute function public.audit_log_capture('customer_key');
+  else
+    raise notice '90-customers: the activity log (30-safety.sql) is not installed, customer note changes will not be logged';
+  end if;
+end
+$$;
+
+-- ==========================================================================
+-- PART 10 of 12: supabase-migrations/100-order-link.sql
+-- (verbatim copy of supabase-migrations/100-order-link.sql)
+-- ==========================================================================
+
+-- ==========================================================================
+-- Customer order status link (order.html?t=<token>)
+-- ==========================================================================
+-- Used by the public page order.html (js/order-status.js), the checkout /
+-- custom-order success view (js/app.js), the admin order panel
+-- (js/admin-orders.js "Customer link") and the notification email
+-- (supabase/functions/notify-new-order). Run it AFTER supabase-setup.sql.
+--
+-- How to run: Supabase Dashboard -> SQL Editor -> New query -> paste this
+-- whole file -> Run. Safe to re-run. Purely additive: nothing that exists is
+-- removed or changed for existing orders.
+--
+-- Until this has been run, nothing breaks: the checkout notices the new
+-- column is missing and sends the order without a link, and the success view
+-- simply shows no "Track your order" link.
+--
+-- How it keeps orders private
+--   * The public still cannot read the orders table (row level security is
+--     untouched: anyone may INSERT an order, nobody but the team may SELECT).
+--   * Each order gets a random, unguessable token (a uuid, 122 random bits)
+--     that the customer's browser generates at checkout and sends with the
+--     order. Only someone who holds the link can look the order up.
+--   * The only door is the function public_order_status(token). It returns
+--     ONE order as a small, fixed set of safe fields (first name, items,
+--     dates, prices, balance, a status timeline). Never phone, email,
+--     address, private notes, photos, ids, the activity log or other orders.
+--   * An unknown, wrong or revoked token returns null (same answer for all
+--     three), and each connection may look up at most 60 times an hour.
+--
+-- What this adds
+--   1. orders.public_token (uuid, unique) and orders.public_token_revoked.
+--   2. A guard trigger: customers may send a token with a new order but can
+--      never mark it revoked; staff may create a missing link; only the
+--      owner may replace or revoke one.
+--   3. public.public_order_status(uuid): the lookup function.
+--
+-- It tolerates other upgrades being absent or present: payment reference,
+-- subtotal / delivery fee / tax, colours and the payment instructions are
+-- returned when their columns / settings exist and quietly left out when not.
+
+-- 1. Columns --------------------------------------------------------------
+
+alter table public.orders add column if not exists public_token uuid;
+alter table public.orders add column if not exists public_token_revoked boolean not null default false;
+
+create unique index if not exists orders_public_token_idx on public.orders (public_token);
+
+-- 2. Guard ----------------------------------------------------------------
+
+-- INSERT, anyone but the owner (so: the public checkout):
+--   - public_token_revoked is forced to false (a customer can't pre-revoke);
+--   - the all-zero uuid is not a token. Anything that isn't a well-formed
+--     uuid is already refused by the column type.
+-- UPDATE that changes public_token or public_token_revoked:
+--   - the owner may do anything;
+--   - staff may only add a link to an order that has none;
+--   - changes with no logged-in user at all (the SQL editor, a service key)
+--     are allowed, as with every other order column.
+-- security definer + empty search_path + schema-qualified names, like the
+-- other orders triggers. Separate from orders_reset_admin_fields() so that
+-- re-running supabase-setup.sql can never drop these protections.
+create or replace function public.orders_link_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'INSERT' then
+    if not coalesce(public.is_admin(), false) then
+      new.public_token_revoked := false;
+    end if;
+    if new.public_token = '00000000-0000-0000-0000-000000000000'::uuid then
+      new.public_token := null;
+    end if;
+    return new;
+  end if;
+
+  if (new.public_token is distinct from old.public_token
+      or new.public_token_revoked is distinct from old.public_token_revoked)
+     and auth.uid() is not null
+     and not coalesce(public.is_admin(), false) then
+    -- A signed-in team member who is not an owner, i.e. staff.
+    if not (old.public_token is null
+            and new.public_token is not null
+            and new.public_token_revoked is not distinct from old.public_token_revoked) then
+      raise exception 'order_link_owner_only'
+        using errcode = '42501',
+              hint = 'Only an owner can replace or revoke a customer link. Staff can create a missing one.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.orders_link_guard() from public;
+
+drop trigger if exists orders_link_guard on public.orders;
+create trigger orders_link_guard
+  before insert or update on public.orders
+  for each row
+  execute function public.orders_link_guard();
+
+-- 3. The lookup function --------------------------------------------------
+
+-- Tidies a list of names for display: accepts an array whose entries are
+-- strings or objects with a name / label / color / hex, or a single string.
+-- Returns a jsonb array of at most 20 short strings. Never throws.
+create or replace function public.order_link_names(p jsonb)
+returns jsonb
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  arr jsonb;
+begin
+  if p is null then
+    return '[]'::jsonb;
+  end if;
+  arr := case pg_catalog.jsonb_typeof(p)
+           when 'array' then p
+           when 'string' then pg_catalog.jsonb_build_array(p)
+           else '[]'::jsonb
+         end;
+  return coalesce((
+    select pg_catalog.jsonb_agg(s.x)
+    from (
+      select pg_catalog.left(pg_catalog.btrim(
+               case pg_catalog.jsonb_typeof(a.e)
+                 when 'string' then a.e #>> '{}'
+                 when 'object' then coalesce(a.e ->> 'name', a.e ->> 'label', a.e ->> 'color', a.e ->> 'colour', a.e ->> 'hex')
+                 else null
+               end), 120) as x
+      from pg_catalog.jsonb_array_elements(arr) with ordinality as a(e, ord)
+      order by a.ord
+      limit 20
+    ) s
+    where s.x is not null and s.x <> ''
+  ), '[]'::jsonb);
+exception when others then
+  return '[]'::jsonb;
+end;
+$$;
+
+revoke all on function public.order_link_names(jsonb) from public, anon, authenticated;
+
+-- Safe numeric cast: '12.50' -> 12.5, anything else -> null. Never throws.
+create or replace function public.order_link_num(p text)
+returns numeric
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  if p is null or p !~ '^-?[0-9]{1,10}(\.[0-9]{1,4})?$' then
+    return null;
+  end if;
+  return p::numeric;
+exception when others then
+  return null;
+end;
+$$;
+
+revoke all on function public.order_link_num(text) from public, anon, authenticated;
+
+-- public.public_order_status(p_token)
+--
+-- Returns one jsonb object for the order that owns p_token, or null when the
+-- token is unknown, malformed (the uuid type rejects those before this runs),
+-- revoked, or the caller has looked up too often. The object:
+--   reference, alt_reference     order codes the customer can quote
+--   first_name                   first word of the name only
+--   kind                         'checkout' | 'custom'
+--   status, status_label, stage  raw status, a customer-facing label, and the
+--                                current step of the timeline
+--   event {on, time, text, fulfillment, area}
+--   items [{name, qty, variant, addons[], colors[], colour_notes,
+--           unit_price, line_total}]
+--   money {subtotal, delivery_fee, tax_amount, tax_label, total, deposit,
+--          paid, balance}        balance is null while no total is set
+--   payment_status               unpaid | deposit_paid | paid | refunded
+--   payment {etransfer_email, instructions, reference}   only when a balance
+--                                is owed and the owner has set instructions
+--   colour_notes                 the customer's own colour request, if any
+--   created_at, updated_at
+--   timeline [{key, done, current, at}]  keys: placed, contacted, quoted,
+--                                confirmed, fulfilled (or placed, cancelled)
+--
+-- It is volatile (not stable) because it records each lookup for the rate
+-- limit. It reads orders as the function owner (security definer), so it
+-- works even though anon has no right to read the table.
+create or replace function public.public_order_status(p_token uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  per_key_hour     constant integer := 60;
+  per_unknown_hour constant integer := 300;
+  v_key        text;
+  v_limit      integer;
+  v_hits       integer;
+  v            jsonb;
+  v_id         bigint;
+  v_status     text;
+  v_pay_status text;
+  v_kind       text;
+  v_ref        text;
+  v_pay_ref    text;
+  v_total      numeric;
+  v_paid       numeric;
+  v_balance    numeric;
+  v_items      jsonb;
+  v_settings   jsonb := '{}'::jsonb;
+  v_payment    jsonb := null;
+  v_created    timestamptz;
+  v_updated    timestamptz;
+  t_contacted  timestamptz;
+  t_quoted     timestamptz;
+  t_confirmed  timestamptz;
+  t_fulfilled  timestamptz;
+  t_cancelled  timestamptz;
+  d_confirmed  boolean;
+  d_quoted     boolean;
+  d_contacted  boolean;
+  d_fulfilled  boolean;
+  v_timeline   jsonb;
+  v_stage      text;
+  v_label      text;
+begin
+  if p_token is null then
+    return null;
+  end if;
+
+  -- Rate limit (per connection, per hour). If the limiter tables are missing
+  -- (older database) lookups are simply not limited.
+  begin
+    if not coalesce(public.rate_limit_exempt(), false) then
+      v_key := public.rate_limit_client_key();
+      delete from public.rate_limit_hits h
+       where h.bucket = 'order_lookup' and h.created_at < now() - interval '1 hour';
+      v_limit := per_key_hour;
+      if v_key is null then
+        v_limit := per_unknown_hour;
+      end if;
+      select count(*) into v_hits from public.rate_limit_hits h
+       where h.bucket = 'order_lookup'
+         and h.client_key is not distinct from v_key
+         and h.created_at > now() - interval '1 hour';
+      if v_hits >= v_limit then
+        return null;
+      end if;
+      insert into public.rate_limit_hits (bucket, client_key) values ('order_lookup', v_key);
+    end if;
+  exception when others then
+    null;
+  end;
+
+  -- to_jsonb(o) instead of named columns: columns added by other upgrades
+  -- (payment_reference, subtotal, ...) are read when they exist and are just
+  -- null when they don't, so this function never fails on a missing column.
+  select pg_catalog.to_jsonb(o) into v
+    from public.orders o
+   where o.public_token = p_token
+     and not coalesce(o.public_token_revoked, false)
+   limit 1;
+  if v is null then
+    return null;
+  end if;
+
+  v_id         := public.order_link_num(v ->> 'id')::bigint;
+  v_status     := coalesce(nullif(v ->> 'status', ''), 'new');
+  v_pay_status := coalesce(nullif(v ->> 'payment_status', ''), 'unpaid');
+  v_kind       := case when v ->> 'kind' = 'custom' then 'custom' else 'checkout' end;
+  v_created    := (v ->> 'created_at')::timestamptz;
+
+  -- Reference: the database-made payment reference when it exists, else the
+  -- AUR- code the checkout wrote at the top of the summary.
+  v_ref := upper(coalesce(
+    substring(coalesce(v ->> 'summary', '') from '^\s*Ref:\s*(AUR-[A-Za-z0-9]+)'), ''));
+  v_pay_ref := pg_catalog.left(pg_catalog.btrim(coalesce(v ->> 'payment_reference', '')), 40);
+
+  -- Items --------------------------------------------------------------
+  select coalesce(pg_catalog.jsonb_agg(
+           pg_catalog.jsonb_build_object(
+             'name', pg_catalog.left(coalesce(nullif(pg_catalog.btrim(t.e ->> 'name'), ''), 'Item'), 200),
+             'qty', coalesce(public.order_link_num(t.e ->> 'qty'), 1),
+             'variant', nullif(pg_catalog.left(pg_catalog.btrim(
+                 case pg_catalog.jsonb_typeof(t.e -> 'variant')
+                   when 'string' then t.e ->> 'variant'
+                   when 'object' then coalesce(t.e -> 'variant' ->> 'name', t.e -> 'variant' ->> 'label')
+                   else null
+                 end), 200), ''),
+             'addons', public.order_link_names(t.e -> 'addons'),
+             'colors', public.order_link_names(t.e -> 'colors'),
+             'colour_notes', nullif(pg_catalog.left(pg_catalog.btrim(coalesce(t.e ->> 'colour_notes', t.e ->> 'color_notes', '')), 500), ''),
+             'unit_price', public.order_link_num(t.e ->> 'unit_price'),
+             'line_total', public.order_link_num(t.e ->> 'line_total')
+           ) order by t.ord), '[]'::jsonb)
+    into v_items
+    from pg_catalog.jsonb_array_elements(
+           case when pg_catalog.jsonb_typeof(v -> 'items') = 'array' then v -> 'items' else '[]'::jsonb end
+         ) with ordinality as t(e, ord)
+   where pg_catalog.jsonb_typeof(t.e) = 'object' and t.ord <= 100;
+
+  -- Money --------------------------------------------------------------
+  v_total := public.order_link_num(v ->> 'total_amount');
+  v_paid  := coalesce(public.order_link_num(v ->> 'amount_paid'), 0);
+  if v_total is not null then
+    v_balance := case when v_pay_status = 'refunded' then 0 else greatest(v_total - v_paid, 0) end;
+  end if;
+
+  -- Timeline -----------------------------------------------------------
+  -- Times come from the order's activity log when it exists (status and
+  -- payment changes only: never notes, messages or who made the change).
+  v_updated := v_created;
+  begin
+    select min(e.created_at) filter (where e.kind = 'status' and e.to_value in ('contacted', 'quoted', 'fulfilled')),
+           min(e.created_at) filter (where e.kind = 'status' and e.to_value in ('quoted', 'fulfilled')),
+           min(e.created_at) filter (where e.kind = 'payment' and e.to_value in ('deposit_paid', 'paid')),
+           min(e.created_at) filter (where e.kind = 'status' and e.to_value = 'fulfilled'),
+           max(e.created_at) filter (where e.kind = 'status' and e.to_value = 'cancelled'),
+           max(e.created_at) filter (where e.kind in ('status', 'payment', 'amount_paid'))
+      into t_contacted, t_quoted, t_confirmed, t_fulfilled, t_cancelled, v_updated
+      from public.order_events e
+     where e.order_id = v_id;
+    v_updated := greatest(coalesce(v_updated, v_created), v_created);
+  exception when others then
+    v_updated := v_created;
+  end;
+  begin
+    t_quoted    := coalesce(t_quoted, (v ->> 'quote_sent_at')::timestamptz);
+    t_confirmed := coalesce(t_confirmed, (v ->> 'payment_received_at')::timestamptz);
+  exception when others then
+    null;
+  end;
+
+  d_fulfilled := v_status = 'fulfilled';
+  d_confirmed := v_pay_status in ('deposit_paid', 'paid') or d_fulfilled;
+  d_quoted    := v_status in ('quoted', 'fulfilled') or d_confirmed;
+  d_contacted := v_status = 'contacted' or d_quoted;
+
+  if v_status = 'cancelled' then
+    v_timeline := pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('key', 'placed', 'done', true, 'current', false, 'at', v_created),
+      pg_catalog.jsonb_build_object('key', 'cancelled', 'done', true, 'current', true, 'at', coalesce(t_cancelled, v_updated)));
+    v_stage := 'cancelled';
+    v_label := 'Cancelled';
+  else
+    v_stage := case when d_fulfilled then 'fulfilled'
+                    when d_confirmed then 'confirmed'
+                    when d_quoted then 'quoted'
+                    when d_contacted then 'contacted'
+                    else 'placed' end;
+    v_label := case v_stage
+                 when 'fulfilled' then 'Complete'
+                 when 'confirmed' then case when v_pay_status = 'paid' then 'Confirmed and paid' else 'Confirmed' end
+                 when 'quoted' then case when v_kind = 'custom' then 'Quote ready' else 'Order reviewed' end
+                 when 'contacted' then 'We are in touch'
+                 else 'Received' end;
+    v_timeline := pg_catalog.jsonb_build_array(
+      pg_catalog.jsonb_build_object('key', 'placed',    'done', true,        'current', v_stage = 'placed',    'at', v_created),
+      pg_catalog.jsonb_build_object('key', 'contacted', 'done', d_contacted, 'current', v_stage = 'contacted', 'at', case when d_contacted then t_contacted end),
+      pg_catalog.jsonb_build_object('key', 'quoted',    'done', d_quoted,    'current', v_stage = 'quoted',    'at', case when d_quoted then t_quoted end),
+      pg_catalog.jsonb_build_object('key', 'confirmed', 'done', d_confirmed, 'current', v_stage = 'confirmed', 'at', case when d_confirmed then t_confirmed end),
+      pg_catalog.jsonb_build_object('key', 'fulfilled', 'done', d_fulfilled, 'current', v_stage = 'fulfilled', 'at', case when d_fulfilled then t_fulfilled end));
+  end if;
+
+  -- Public site settings: tax label, and (only while money is owed) how to pay.
+  begin
+    select coalesce(pg_catalog.jsonb_object_agg(s.key, s.value), '{}'::jsonb)
+      into v_settings
+      from public.site_settings s
+     where s.key in ('payment_etransfer_email', 'payment_instructions', 'tax_label');
+  exception when others then
+    v_settings := '{}'::jsonb;
+  end;
+
+  if v_balance is not null and v_balance > 0 and v_status <> 'cancelled' then
+    v_payment := pg_catalog.jsonb_build_object(
+      'etransfer_email', nullif(pg_catalog.left(pg_catalog.btrim(coalesce(v_settings ->> 'payment_etransfer_email', '')), 200), ''),
+      'instructions', nullif(pg_catalog.left(pg_catalog.btrim(coalesce(v_settings ->> 'payment_instructions', '')), 2000), ''),
+      'reference', nullif(coalesce(nullif(v_pay_ref, ''), v_ref), ''));
+    if v_payment ->> 'etransfer_email' is null and v_payment ->> 'instructions' is null then
+      v_payment := null;
+    end if;
+  end if;
+
+  return pg_catalog.jsonb_build_object(
+    'reference', nullif(coalesce(nullif(v_pay_ref, ''), v_ref), ''),
+    'alt_reference', case when v_pay_ref <> '' and v_ref <> '' and v_pay_ref <> v_ref then v_ref end,
+    'first_name', nullif(pg_catalog.left(pg_catalog.split_part(pg_catalog.btrim(coalesce(v ->> 'name', '')), ' ', 1), 60), ''),
+    'kind', v_kind,
+    'status', v_status,
+    'status_label', v_label,
+    'stage', v_stage,
+    'event', pg_catalog.jsonb_build_object(
+      'on', nullif(pg_catalog.left(coalesce(v ->> 'event_on', ''), 10), ''),
+      'time', nullif(pg_catalog.left(pg_catalog.btrim(coalesce(v ->> 'event_time', '')), 100), ''),
+      'text', nullif(pg_catalog.left(pg_catalog.btrim(coalesce(v ->> 'event_date', '')), 40), ''),
+      'fulfillment', case when v ->> 'fulfillment' = 'pickup' then 'pickup' else 'delivery' end,
+      'area', nullif(pg_catalog.left(pg_catalog.btrim(coalesce(v ->> 'delivery_area', '')), 100), '')),
+    'items', v_items,
+    'money', pg_catalog.jsonb_build_object(
+      'subtotal', public.order_link_num(v ->> 'subtotal'),
+      'delivery_fee', public.order_link_num(v ->> 'delivery_fee'),
+      'tax_amount', public.order_link_num(v ->> 'tax_amount'),
+      'tax_label', nullif(pg_catalog.left(pg_catalog.btrim(coalesce(v_settings ->> 'tax_label', '')), 40), ''),
+      'total', v_total,
+      'deposit', public.order_link_num(v ->> 'deposit_amount'),
+      'paid', v_paid,
+      'balance', v_balance),
+    'payment_status', v_pay_status,
+    'payment', v_payment,
+    'colour_notes', nullif(pg_catalog.left(pg_catalog.btrim(coalesce(v ->> 'colour_notes', v ->> 'color_notes', '')), 1000), ''),
+    'created_at', v_created,
+    'updated_at', v_updated,
+    'timeline', v_timeline);
+exception when others then
+  -- Never leak an error (or the reason for one) to the public.
+  return null;
+end;
+$$;
+
+revoke all on function public.public_order_status(uuid) from public;
+grant execute on function public.public_order_status(uuid) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ==========================================================================
+-- PART 11 of 12: supabase-migrations/110-reviews.sql
+-- (verbatim copy of supabase-migrations/110-reviews.sql)
+-- ==========================================================================
+
+-- ==========================================================================
+-- 110-reviews.sql - real customer reviews (admin Reviews tab + public site)
+-- ==========================================================================
+-- Adds one table:
+--   reviews   Reviews the owner has actually received (typed in, or copied
+--             from Google / Instagram / RedNote). Nothing is pre-filled:
+--             the table starts empty and a review only appears on the
+--             public site once the owner publishes it.
+--
+-- Access:
+--   public (anon + signed-in)  read published reviews only
+--   staff                      read all reviews (drafts included)
+--   owner (public.is_admin())  read and write everything
+--
+-- New settings (review_google_url, reviews_show_section) live in the existing
+-- site_settings table as ordinary key/value rows, so they need no schema
+-- change. They are not seeded.
+--
+-- Safe to re-run: if-not-exists / drop-then-create throughout, nothing is
+-- dropped or altered on existing tables. Run it after supabase-setup.sql and
+-- 30-safety.sql (it needs public.is_admin() / public.is_staff_or_admin(), and
+-- attaches the activity log trigger when 30-safety.sql has been run).
+--
+-- Until this has been run: the admin Reviews tab says reviews aren't set up
+-- yet, and the public site hides its reviews section entirely. Nothing else
+-- changes.
+
+-- --------------------------------------------------------------------------
+-- reviews
+-- --------------------------------------------------------------------------
+create table if not exists public.reviews (
+  id bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  author_name text not null,
+  author_detail text,
+  rating integer,
+  body text not null,
+  source text not null default 'manual',
+  source_url text,
+  event_type text,
+  photo_url text,
+  published boolean not null default false,
+  featured boolean not null default false,
+  sort_order integer not null default 0,
+  reviewed_on date
+);
+
+alter table public.reviews enable row level security;
+
+-- `not valid` so a re-run never fails on rows entered some other way; new
+-- and changed rows are always checked.
+alter table public.reviews drop constraint if exists reviews_author_name_check;
+alter table public.reviews add constraint reviews_author_name_check check (trim(author_name) <> '' and char_length(author_name) <= 120) not valid;
+alter table public.reviews drop constraint if exists reviews_author_detail_check;
+alter table public.reviews add constraint reviews_author_detail_check check (author_detail is null or char_length(author_detail) <= 160) not valid;
+alter table public.reviews drop constraint if exists reviews_rating_check;
+alter table public.reviews add constraint reviews_rating_check check (rating is null or (rating between 1 and 5)) not valid;
+alter table public.reviews drop constraint if exists reviews_body_check;
+alter table public.reviews add constraint reviews_body_check check (trim(body) <> '' and char_length(body) <= 1500) not valid;
+alter table public.reviews drop constraint if exists reviews_source_check;
+alter table public.reviews add constraint reviews_source_check check (source in ('manual', 'google', 'instagram', 'rednote', 'other')) not valid;
+alter table public.reviews drop constraint if exists reviews_source_url_check;
+alter table public.reviews add constraint reviews_source_url_check check (source_url is null or (char_length(source_url) <= 500 and source_url ~* '^https?://')) not valid;
+alter table public.reviews drop constraint if exists reviews_event_type_check;
+alter table public.reviews add constraint reviews_event_type_check check (event_type is null or char_length(event_type) <= 80) not valid;
+alter table public.reviews drop constraint if exists reviews_photo_url_check;
+alter table public.reviews add constraint reviews_photo_url_check check (photo_url is null or char_length(photo_url) <= 500) not valid;
+
+create index if not exists reviews_public_order_idx on public.reviews (published, featured desc, sort_order, created_at desc);
+
+-- Public: published reviews only (drafts are never readable by visitors).
+drop policy if exists "Public can read published reviews" on public.reviews;
+create policy "Public can read published reviews"
+  on public.reviews for select
+  to anon, authenticated
+  using (published = true);
+
+-- Staff: read everything, change nothing.
+drop policy if exists "Staff can read all reviews" on public.reviews;
+create policy "Staff can read all reviews"
+  on public.reviews for select
+  to authenticated
+  using (public.is_staff_or_admin());
+
+-- Owner: full control.
+drop policy if exists "Admin can manage reviews" on public.reviews;
+create policy "Admin can manage reviews"
+  on public.reviews for all
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+-- --------------------------------------------------------------------------
+-- Activity log (Activity tab). Only when 30-safety.sql has been run.
+-- --------------------------------------------------------------------------
+do $$
+begin
+  if pg_catalog.to_regprocedure('public.audit_log_capture()') is not null then
+    drop trigger if exists audit_log_capture on public.reviews;
+    create trigger audit_log_capture
+      after insert or update or delete on public.reviews
+      for each row execute function public.audit_log_capture('id');
+  else
+    raise notice '110-reviews: public.audit_log_capture() not found (run 30-safety.sql first); activity logging skipped for reviews';
+  end if;
+end
+$$;
+
+-- ==========================================================================
+-- PART 12 of 12: supabase-migrations/120-colours.sql
+-- (verbatim copy of supabase-migrations/120-colours.sql)
+-- ==========================================================================
+
+-- ==========================================================================
+-- 120-colours.sql: Balloon colours as structured data
+-- ==========================================================================
+-- The owner defines a colour palette once (Settings -> Colours, stored in
+-- the existing site_settings table under the key `balloon_palette`, so it
+-- needs no SQL), chooses which colours each product allows, and customers
+-- pick colours on the product page. The picks travel with the order.
+-- Run it in the Supabase SQL editor AFTER supabase-setup.sql (it needs the
+-- products and orders tables and is_admin()). 10-orders-v2.sql and
+-- 40-products.sql are NOT required first, but the colour picks are stored
+-- inside orders.items, which 10-orders-v2.sql adds; without it the picks
+-- still go to the order's free-text summary.
+--
+-- Safe to re-run: every column is `add column if not exists`, every
+-- constraint is drop-then-add (`not valid`: enforced on every new write,
+-- never re-checked on old rows), the function is `create or replace` and
+-- the trigger is drop-then-create. Purely additive: nothing is renamed or
+-- removed, every new column is optional or has a default, so the public
+-- site and the admin keep working whether or not this has been run.
+--
+-- Until this has been run:
+--   - the admin product form can't save the colour fields (it tells the
+--     owner, and the rest of the product still saves);
+--   - checkout sends the customer's colour note inside the order's summary
+--     instead of orders.colour_notes, and the picked colours are still in
+--     orders.items and in the summary text, so nothing is lost.
+--
+-- products columns (all optional):
+--   colors               allowed colours for this product:
+--                        [{"name":"Blush","hex":"#f4c2c2"}, ...]. Names refer
+--                        to the palette (site_settings.balloon_palette); the
+--                        hex is kept too, so the product still renders if a
+--                        colour is later removed from the palette.
+--   colors_required      true = the customer must choose colours before the
+--                        product can go in the cart
+--   max_colors           null = no cap; e.g. 4 for a garland that uses up
+--                        to four colours
+--   allow_custom_colors  true = the customer may describe colours in a note
+--
+-- orders column:
+--   colour_notes         the customer's overall colour note from checkout
+--                        (max 500 characters). Per-item colours are inside
+--                        orders.items[].colors / .colour_note.
+
+-- 1. products ---------------------------------------------------------------
+
+alter table public.products add column if not exists colors jsonb not null default '[]'::jsonb;
+alter table public.products add column if not exists colors_required boolean not null default false;
+alter table public.products add column if not exists max_colors int;
+alter table public.products add column if not exists allow_custom_colors boolean not null default false;
+
+alter table public.products drop constraint if exists products_colors_check;
+alter table public.products add constraint products_colors_check
+  check (jsonb_typeof(colors) = 'array') not valid;
+alter table public.products drop constraint if exists products_max_colors_check;
+alter table public.products add constraint products_max_colors_check
+  check (max_colors is null or (max_colors >= 1 and max_colors <= 50)) not valid;
+
+-- No change to the products policies: the public read policy and the admin
+-- "manage" policy from supabase-setup.sql / 40-products.sql already cover
+-- every column of the table.
+
+-- 2. orders -----------------------------------------------------------------
+
+alter table public.orders add column if not exists colour_notes text not null default '';
+
+alter table public.orders drop constraint if exists orders_colour_notes_check;
+alter table public.orders add constraint orders_colour_notes_check
+  check (char_length(colour_notes) <= 500) not valid;
+
+-- 3. Insert guard -------------------------------------------------------------
+-- Anyone can insert an order (the public checkout runs as anon) and the
+-- insert policy can't restrict columns, so for everyone except the admin:
+--   - colour_notes is trimmed to 500 characters (an over-long note is cut
+--     rather than rejecting the whole order);
+--   - items must still be a JSON array (anything else becomes '[]'); the
+--     size and length limits stay in orders_v2_insert_guard().
+-- A separate trigger, so the existing order triggers are not touched. It is
+-- named so that it runs first (BEFORE INSERT triggers fire alphabetically).
+create or replace function public.orders_colours_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not coalesce(public.is_admin(), false) then
+    new.colour_notes := pg_catalog.left(coalesce(new.colour_notes, ''), 500);
+    -- Looked up through to_jsonb(new) so this still works (and never breaks
+    -- an order) on a database where 10-orders-v2.sql has not added `items`.
+    if (pg_catalog.to_jsonb(new) ? 'items')
+       and coalesce(pg_catalog.jsonb_typeof(pg_catalog.to_jsonb(new) -> 'items'), 'null') <> 'array' then
+      new := pg_catalog.jsonb_populate_record(new, '{"items":[]}'::jsonb);
+    end if;
+  else
+    new.colour_notes := coalesce(new.colour_notes, '');
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.orders_colours_guard() from public;
+
+drop trigger if exists orders_colours_guard on public.orders;
+create trigger orders_colours_guard
+  before insert on public.orders
+  for each row
+  execute function public.orders_colours_guard();
 
 -- ==========================================================================
 -- END of supabase-all.sql
