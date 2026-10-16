@@ -1,5 +1,5 @@
 -- ==========================================================================
--- 120-colours.sql — Balloon colours as structured data
+-- 120-colours.sql: Balloon colours as structured data
 -- ==========================================================================
 -- The owner defines a colour palette once (Settings -> Colours, stored in
 -- the existing site_settings table under the key `balloon_palette`, so it
