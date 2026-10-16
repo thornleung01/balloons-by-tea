@@ -51,6 +51,10 @@
     .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     tfoot td { font-weight: 800; border-bottom: none; border-top: 2px solid #000; }
     .sub { font-size: 9.5pt; margin-top: .5mm; }
+    .colours { margin-top: 1.5mm; font-size: 11pt; font-weight: 800; overflow-wrap: anywhere; }
+    .colours .cnote { display: block; font-weight: 400; font-size: 9.5pt; font-style: italic; }
+    .swrow { display: flex; flex-wrap: wrap; gap: 1.5mm; margin-top: 1mm; }
+    .sw { width: 5mm; height: 5mm; border: 1.3px solid #000; border-radius: 50%; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
     .box { border: 1.5px solid #000; border-radius: 2mm; padding: 2.5mm 3mm; min-height: 14mm; break-inside: avoid; }
     .money { display: flex; gap: 8mm; flex-wrap: wrap; margin-top: 3mm; font-size: 10.5pt; font-variant-numeric: tabular-nums; }
@@ -117,6 +121,16 @@
     setTimeout(go, 3000);
   }
 
+  /* The item's colours: the NAMES always print (a swatch is only decoration,
+     so a black-and-white printout still says what to use). */
+  function coloursHtml(line) {
+    if (!window.AuraColours) return "";
+    const colors = AuraColours.normalizeColours(line && line.colors);
+    const note = AuraColours.cleanNote(line && line.colour_note);
+    if (!colors.length && !note) return "";
+    return `<div class="colours">${colors.length ? `COLOURS: ${esc(colors.map((c) => c.name).join(", "))}` : "COLOUR NOTE:"}${note ? `<span class="cnote">${esc(note)}</span>` : ""}</div>${colors.length ? `<div class="swrow" aria-hidden="true">${colors.map((c) => AuraColours.dotHtml(c.hex, "sw")).join("")}</div>` : ""}`;
+  }
+
   function itemsHtml(order) {
     const items = orderItems(order);
     if (!items.length) {
@@ -129,7 +143,7 @@
       <tbody>${items.map((l) => {
         const variant = l.variant ? (typeof l.variant === "object" ? (l.variant.name || l.variant.label || "") : l.variant) : "";
         const addons = orderItemAddonsText(l);
-        return `<tr><td class="qty">${esc(l.qty || 1)}</td><td>${esc(l.name || "Item")}${variant ? `<div class="sub">${esc(variant)}</div>` : ""}${addons ? `<div class="sub">+ ${esc(addons)}</div>` : ""}</td><td class="num">${esc(formatOrderMoney(l.line_total))}</td></tr>`;
+        return `<tr><td class="qty">${esc(l.qty || 1)}</td><td>${esc(l.name || "Item")}${variant ? `<div class="sub">${esc(variant)}</div>` : ""}${addons ? `<div class="sub">+ ${esc(addons)}</div>` : ""}${coloursHtml(l)}</td><td class="num">${esc(formatOrderMoney(l.line_total))}</td></tr>`;
       }).join("")}</tbody>
       ${total !== null ? `<tfoot><tr><td></td><td>Total</td><td class="num">${esc(formatOrderMoney(total))}</td></tr></tfoot>` : ""}
     </table>`;
@@ -179,6 +193,7 @@
       <h3>Items</h3>
       ${itemsHtml(order)}
       ${moneyHtml(order)}
+      ${order.colour_notes ? `<h3>Colour notes</h3><div class="box pre">${esc(order.colour_notes)}</div>` : ""}
       ${order.notes ? `<h3>Customer notes</h3><div class="box pre">${esc(order.notes)}</div>` : ""}
       ${order.admin_notes ? `<h3>Our notes</h3><div class="box pre">${esc(order.admin_notes)}</div>` : ""}
       ${photos.length || missingPhotos ? `<h3>Inspiration photos</h3><div class="photos">${photos.map((u, i) => `<img src="${esc(u)}" alt="Inspiration photo ${i + 1}">`).join("")}</div>${missingPhotos ? `<p class="empty">${missingPhotos} photo${missingPhotos === 1 ? "" : "s"} couldn't be loaded.</p>` : ""}` : ""}

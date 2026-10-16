@@ -39,6 +39,7 @@ interface OrderLine {
   lineTotal: number | null;
   variant: string;
   addons: string;
+  colours: string;
 }
 
 interface NormalizedOrder {
@@ -124,6 +125,15 @@ function addonsText(value: unknown): string {
   return str(value, 500);
 }
 
+// Balloon colours chosen for a line (items[].colors + colour_note), e.g. "Blush, Gold".
+function coloursText(colors: unknown, note: unknown): string {
+  const names = Array.isArray(colors)
+    ? colors.map((c) => (c && typeof c === "object" ? str((c as Json).name, 60) : str(c, 60))).filter(Boolean).join(", ")
+    : "";
+  const n = str(note, 300);
+  return [names, n ? `note: ${n}` : ""].filter(Boolean).join("; ");
+}
+
 function normalizeItems(value: unknown): OrderLine[] {
   let raw = value;
   if (typeof raw === "string") {
@@ -141,6 +151,7 @@ function normalizeItems(value: unknown): OrderLine[] {
       lineTotal: num(l.line_total),
       variant,
       addons: addonsText(l.addons),
+      colours: coloursText(l.colors, l.colour_note),
     }];
   });
 }
@@ -205,6 +216,7 @@ function itemLineText(l: OrderLine): string {
   const parts = [`${l.qty ?? 1} x ${l.name}`];
   if (l.variant) parts.push(`(${l.variant})`);
   if (l.addons) parts.push(`+ ${l.addons}`);
+  if (l.colours) parts.push(`[Colours: ${l.colours}]`);
   const price = money(l.lineTotal ?? (l.unitPrice !== null && l.qty !== null ? l.unitPrice * l.qty : null));
   return parts.join(" ") + (price ? ` - ${price}` : "");
 }
@@ -336,7 +348,7 @@ function emButton(href: string, label: string): string {
 
 function itemRowHtml(l: OrderLine): string {
   const price = money(l.lineTotal ?? (l.unitPrice !== null && l.qty !== null ? l.unitPrice * l.qty : null));
-  const sub = [l.variant, l.addons ? `+ ${l.addons}` : ""].filter(Boolean).join(" ");
+  const sub = [l.variant, l.addons ? `+ ${l.addons}` : "", l.colours ? `Colours: ${l.colours}` : ""].filter(Boolean).join(" ");
   return `<tr><td class="em-text" valign="top" style="padding:10px 12px 10px 0;border-top:1px solid ${EM.line};font-family:${EM_FONT};font-size:15px;line-height:20px;color:${EM.text}">${escapeHtml(`${l.qty ?? 1} x ${l.name}`)}${sub ? `<br><span class="em-soft" style="font-size:13px;color:${EM.soft}">${escapeHtml(sub)}</span>` : ""}</td><td class="em-text" align="right" valign="top" style="padding:10px 0;border-top:1px solid ${EM.line};font-family:${EM_FONT};font-size:15px;line-height:20px;color:${EM.text};white-space:nowrap">${price ? escapeHtml(price) : ""}</td></tr>`;
 }
 

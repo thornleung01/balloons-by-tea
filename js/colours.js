@@ -231,6 +231,36 @@
     return `<div class="line-colours">${items}${note ? `<span class="line-colour-note">${esc(note)}</span>` : ""}</div>`;
   }
 
+  /* ----- Orders (admin drawer, print, CSV, messages) ----- */
+
+  function orderLines(order) {
+    return Array.isArray(order && order.items) ? order.items.filter((l) => l && typeof l === "object") : [];
+  }
+
+  /* Drawer: dots + names (and the line's note) for one order line, wrapped
+     for the items table. "" when the line has no colours. */
+  function orderLineColoursHtml(line) {
+    const inner = lineColoursHtml(line);
+    return inner ? `<div class="ord-colours">${inner}</div>` : "";
+  }
+
+  /* Plain text for CSV and message templates. One item: "Blush, Gold, White".
+     Several: "Garland: Blush, Gold; Arch: White". Notes ride along in
+     brackets, and the order-level colour note comes last. "" for none. */
+  function orderColoursText(order) {
+    const lines = orderLines(order).filter((l) => normalizeColours(l.colors).length || cleanNote(l.colour_note));
+    const all = orderLines(order);
+    const parts = lines.map((l) => {
+      let text = coloursText(l.colors);
+      const note = cleanNote(l.colour_note);
+      if (note) text += (text ? " " : "") + `(note: ${note.replace(/\s*\n\s*/g, " ")})`;
+      return lines.length > 1 || all.length > 1 ? `${l.name || "Item"}: ${text}` : text;
+    });
+    const orderNote = cleanNote(order && order.colour_notes, ORDER_NOTE_MAX);
+    if (orderNote) parts.push(`Colour notes: ${orderNote.replace(/\s*\n\s*/g, " ")}`);
+    return parts.join("; ");
+  }
+
   const CHECK_SVG = '<svg class="colour-check" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
   /* Builds the picker into `box` (appended). `state` is { selected: [names in
@@ -422,6 +452,7 @@
     normalizeColours, normalizePalette, sitePalette, productColourConfig, applyProductColours,
     resolveOptions, itemHasColours, itemNeedsColourChoice, colourLabel, coloursText, keyParts, lineSummaryText,
     validateSelection, cardStripHtml, lineColoursHtml, dotHtml, renderPicker, selectionToLine,
+    orderLines, orderLineColoursHtml, orderColoursText,
     syncCheckoutField, checkoutColourNotes, esc
   };
   if (typeof window !== "undefined") {
