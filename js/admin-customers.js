@@ -132,6 +132,20 @@
     g._search = null;
   }
 
+  /* True when the first names clearly differ ("Ann" and "Annie" are the same
+     person, "Ed" and "Fay" are not). */
+  function differentPeople(firstNames) {
+    const names = [...firstNames];
+    for (let i = 0; i < names.length; i++) {
+      for (let j = i + 1; j < names.length; j++) {
+        const a = names[i], b = names[j];
+        const short = a.length <= b.length ? a : b, long = short === a ? b : a;
+        if (!(short.length >= 3 && long.startsWith(short))) return true;
+      }
+    }
+    return false;
+  }
+
   /* Orders -> customers. `orders` need: id, name, phone, email, status,
      created_at, event_on/event_date, total_amount/total, amount_paid,
      payment_status (any may be missing). */
@@ -248,7 +262,7 @@
         lastTs,
         nextEvent,
         merged: phones.size > 1 || emails.size > 1 || (phoneOnly && emailOnly),
-        sharedContact: firstNames.size > 1,
+        sharedContact: differentPeople(firstNames),
         notes: "", tags: [], dnc: false, otherNotes: [], notesMigrate: false, _search: null
       };
       // Most recently used contact details are the headline ones.
@@ -760,7 +774,7 @@
     if (extras && extras.kinds) {
       fav = `<div class="cust-fav"><span class="cust-stat-label">Usually orders</span><span>${esc(extras.kinds)}${extras.items ? `. Most ordered: ${esc(extras.items)}.` : ""}</span></div>`;
     }
-    return `<h3>Lifetime</h3><dl class="cust-stats">${tiles.map(([k, v]) => `<div class="cust-stat"><dt class="cust-stat-label">${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>${g.unpricedCount ? `<p class="cust-muted">${esc(plural(g.unpricedCount, "order"))} without a price are not counted in the spend figures.</p>` : ""}${fav}`;
+    return `<h3>Lifetime</h3><dl class="cust-stats">${tiles.map(([k, v]) => `<div class="cust-stat"><dt class="cust-stat-label">${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>${g.unpricedCount ? `<p class="cust-muted">${esc(plural(g.unpricedCount, "order"))} without a price ${g.unpricedCount === 1 ? "is" : "are"} not counted in the spend figures.</p>` : ""}${fav}`;
   }
 
   function historyHtml(g, extras) {

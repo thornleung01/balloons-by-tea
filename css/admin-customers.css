@@ -89,7 +89,8 @@
 
 .cust-contact { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: var(--a-text-sm); }
 .cust-link, .cust-link-off, .cust-more { overflow-wrap: anywhere; }
-.cust-link { color: var(--a-accent-text); text-decoration: underline; text-underline-offset: 2px; display: inline-flex; align-items: center; min-height: var(--a-tap); }
+.cust-link { color: var(--a-accent-text); text-decoration: underline; text-underline-offset: 2px; display: inline-flex; align-items: center; min-height: var(--a-space-5); }
+@media (max-width: 760px), (pointer: coarse) { .cust-link { min-height: var(--a-tap); } }
 .cust-link-off, .cust-more { color: var(--a-text-soft); }
 .cust-figures { display: flex; flex-direction: column; align-items: flex-end; gap: var(--a-space-1); text-align: right; }
 .cust-spent { font-size: var(--a-text-base); font-weight: var(--a-weight-bold); color: var(--a-text); white-space: nowrap; }
