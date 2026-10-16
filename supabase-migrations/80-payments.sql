@@ -125,7 +125,11 @@ begin
 
   if new.payment_reference is not null
      and (new.payment_reference !~ '^[A-Z0-9-]{3,24}$'
-          or exists (select 1 from public.orders o where o.payment_reference = new.payment_reference)) then
+          -- "other row": a merge-restore (INSERT .. ON CONFLICT (id) DO UPDATE)
+          -- of an order that still exists arrives with its own reference.
+          or exists (select 1 from public.orders o
+                      where o.payment_reference = new.payment_reference
+                        and o.id is distinct from new.id)) then
     new.payment_reference := null;
   end if;
   if new.payment_reference is null then
@@ -178,19 +182,9 @@ create trigger orders_track_quote_sent
 
 -- 5. Backfill -------------------------------------------------------------
 
--- One row at a time so each reference sees the ones made before it.
-do $$
-declare
-  r record;
-begin
-  for r in select o.id from public.orders o where o.payment_reference is null order by o.id loop
-    update public.orders
-       set payment_reference = public.generate_payment_reference()
-     where id = r.id and payment_reference is null;
-  end loop;
-end;
-$$;
-
+-- Quotes first, then references: giving an order its reference is an UPDATE,
+-- and orders_track_quote_sent would stamp quote_sent_at = now() on a quoted order
+-- that has none yet, hiding the (earlier) time the timeline knows.
 -- Quotes that already exist: the last time the timeline says the order became
 -- 'quoted', else now (conservative: the follow-up clock starts today).
 do $$
@@ -206,5 +200,18 @@ begin
     update public.orders set quote_sent_at = pg_catalog.now()
      where status = 'quoted' and quote_sent_at is null;
   end if;
+end;
+$$;
+
+-- One row at a time so each reference sees the ones made before it.
+do $$
+declare
+  r record;
+begin
+  for r in select o.id from public.orders o where o.payment_reference is null order by o.id loop
+    update public.orders
+       set payment_reference = public.generate_payment_reference()
+     where id = r.id and payment_reference is null;
+  end loop;
 end;
 $$;
