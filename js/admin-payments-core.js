@@ -225,6 +225,24 @@
     blocks.forEach((block) => {
       const refs = findReferences(block);
       if (refs.length <= 1) {
+        const blockLines = block.split("\n").map((l) => l.trim()).filter(Boolean);
+        const refLine = refs.length ? blockLines.find((l) => findReferences(l).length) : null;
+        const refLineAmounts = refLine ? findAmounts(refLine, findReferences(refLine)) : null;
+        if (refLine && blockLines.length > 1 && refLineAmounts.strong.length) {
+          // The reference line carries its own amount, so the other lines are
+          // other payments (a list of single-line notices), not details of
+          // this one. Lines repeating the same amount are details, not new.
+          const main = chooseAmount(refLineAmounts);
+          blockLines.forEach((line) => {
+            if (line === refLine) { addEntry(refLine, refs[0], refLineAmounts); return; }
+            const a = findAmounts(line, []);
+            const c = chooseAmount(a);
+            if (!a.strong.length && !a.weak.length) return;
+            if (c.amountCents !== null && c.amountCents === main.amountCents) return;
+            addEntry(line, null, a);
+          });
+          return;
+        }
         const amounts = findAmounts(block, refs);
         if (refs.length || amounts.strong.length || amounts.weak.length) addEntry(block, refs[0] || null, amounts);
         return;

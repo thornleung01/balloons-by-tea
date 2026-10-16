@@ -377,7 +377,9 @@
 
   /* Opens the order and puts the cursor in the amount box. */
   async function openRecord(orderId, opener) {
-    openOrderDrawer(String(orderId), opener);
+    // The drawer renders from the loaded row first and again once the fresh
+    // row arrives; wait for the second render before touching the form.
+    await openOrderDrawer(String(orderId), opener);
     const input = await waitFor(() => {
       const el = document.querySelector("#orderDrawerRecordPay .pay-amount");
       return el && orderDrawerOrder && String(orderDrawerOrder.id) === String(orderId) ? el : null;

@@ -125,9 +125,10 @@
         <span class="form-status" id="paySettingsStatus" role="status" aria-live="polite"></span>
       </div>`;
 
+    const field = (id) => root.querySelector(`#${id}`);
     root.querySelectorAll("[data-pay-insert]").forEach((chip) => {
       chip.addEventListener("click", () => {
-        const el = $("pay-instructions");
+        const el = field("pay-instructions");
         const start = el.selectionStart == null ? el.value.length : el.selectionStart;
         const end = el.selectionEnd == null ? start : el.selectionEnd;
         el.setRangeText(chip.dataset.payInsert, start, end, "end");
@@ -135,8 +136,8 @@
         el.dispatchEvent(new Event("input", { bubbles: true }));
       });
     });
-    ["pay-instructions", "pay-etransfer-email"].forEach((id) => $(id).addEventListener("input", renderPreview));
-    $("paySettingsSave").addEventListener("click", save);
+    ["pay-instructions", "pay-etransfer-email"].forEach((id) => field(id).addEventListener("input", renderPreview));
+    field("paySettingsSave").addEventListener("click", save);
   }
 
   async function load() {

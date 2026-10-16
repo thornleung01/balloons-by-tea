@@ -99,7 +99,7 @@
 
   // { id, key }: the next drawer opened for this order starts on this template.
   let requestedTemplate = null;
-  function requestTemplate(orderId, key) { requestedTemplate = { id: orderId, key }; }
+  function requestTemplate(orderId, key) { requestedTemplate = { id: orderId, key, at: Date.now() }; }
   function chooseTemplate(key) {
     const sec = document.getElementById("orderDrawerMessages");
     if (sec && sec._msgChoose) sec._msgChoose(key);
@@ -245,8 +245,8 @@
       edited = false;
     };
     textarea.addEventListener("input", () => { edited = true; });
-    const requested = requestedTemplate && String(requestedTemplate.id) === String(order.id) ? requestedTemplate.key : "";
-    requestedTemplate = null;
+    // The drawer renders twice while it loads, so the request stays valid for a few seconds.
+    const requested = requestedTemplate && String(requestedTemplate.id) === String(order.id) && Date.now() - requestedTemplate.at < 6000 ? requestedTemplate.key : "";
     select.value = requested || suggestedTemplate(order);
     textarea.value = "Loading...";
     loadSaved().then(fill);
