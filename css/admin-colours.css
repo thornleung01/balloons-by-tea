@@ -8,6 +8,7 @@
 
 /* ----- Palette manager ----- */
 .pal-admin { display: flex; flex-direction: column; gap: var(--a-space-3); padding-bottom: var(--a-space-5); }
+.pal-admin > h2 { margin-bottom: 0; }
 .pal-intro { margin: 0; max-width: 62ch; }
 .pal-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--a-space-2); }
 .pal-count { margin-left: auto; font-size: var(--a-text-sm); color: var(--a-text-soft); }
@@ -55,10 +56,10 @@
 .pal-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--a-space-1) var(--a-space-2); font-size: var(--a-text-xs); color: var(--a-text-soft); }
 .pal-hex { font-family: var(--a-font-mono); }
 .pal-used { flex-basis: 100%; }
+.pal-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--a-space-1); }
 .pal-stock { display: flex; align-items: center; gap: var(--a-space-2); min-height: var(--a-tap); font-size: var(--a-text-sm); font-weight: var(--a-weight-semibold); cursor: pointer; }
+.pal-moves { display: inline-flex; gap: var(--a-space-1); }
 .pal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--a-space-1); }
-.pal-actions .pal-move { margin-left: 0; }
-.pal-actions .pal-move:first-of-type { margin-left: auto; }
 
 .pal-editor {
   display: flex;
@@ -124,7 +125,7 @@
 .pc-swatch:has(input:checked) .pc-name::before { content: "\2713\00a0"; font-weight: var(--a-weight-bold); }
 .pc-dot { display: inline-block; flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%; border: var(--a-border-w) solid var(--a-border-strong); }
 .pc-name { font-size: var(--a-text-sm); font-weight: var(--a-weight-semibold); overflow-wrap: anywhere; min-width: 0; flex: 1 1 auto; }
-.pc-tag { flex-basis: 100%; font-size: var(--a-text-2xs); color: var(--a-text-soft); }
+.pc-tag { flex-basis: 100%; font-size: var(--a-text-2xs); color: var(--a-text); }
 .pc-swatch.is-unavailable .pc-dot { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--a-text) 35%, transparent) 4px 5px); }
 .pc-options { align-items: start; }
 

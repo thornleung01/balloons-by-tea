@@ -200,15 +200,19 @@
           ${stock}
           ${used}
         </div>
-        <label class="pal-stock">
-          <span class="toggle-switch"><input type="checkbox" data-pal-stock="${c.uid}" aria-label="${esc(c.name)} is in stock" ${c.available ? "checked" : ""}/><span class="toggle-slider"></span></span>
-          <span class="pal-stock-label">${c.available ? "In stock" : "Out of stock"}</span>
-        </label>
+        <div class="pal-controls">
+          <label class="pal-stock">
+            <span class="toggle-switch"><input type="checkbox" data-pal-stock="${c.uid}" aria-label="${esc(c.name)} is in stock" ${c.available ? "checked" : ""}/><span class="toggle-slider"></span></span>
+            <span class="pal-stock-label">${c.available ? "In stock" : "Out of stock"}</span>
+          </label>
+          <span class="pal-moves" role="group" aria-label="Move ${esc(c.name)}">
+            <button type="button" class="icon-btn pal-move" data-pal-move="-1" data-uid="${c.uid}" aria-label="Move ${esc(c.name)} earlier" ${i === 0 ? "disabled" : ""}>&larr;</button>
+            <button type="button" class="icon-btn pal-move" data-pal-move="1" data-uid="${c.uid}" aria-label="Move ${esc(c.name)} later" ${i === draft.length - 1 ? "disabled" : ""}>&rarr;</button>
+          </span>
+        </div>
         <div class="pal-actions" role="group" aria-label="${esc(c.name)} actions">
           <button type="button" class="btn btn-outline btn-sm" data-pal-edit="${c.uid}" aria-label="Edit ${esc(c.name)}">Edit</button>
           <button type="button" class="btn btn-ghost btn-sm" data-pal-remove="${c.uid}" aria-label="Remove ${esc(c.name)}">Remove</button>
-          <button type="button" class="icon-btn pal-move" data-pal-move="-1" data-uid="${c.uid}" aria-label="Move ${esc(c.name)} earlier" ${i === 0 ? "disabled" : ""}>&larr;</button>
-          <button type="button" class="icon-btn pal-move" data-pal-move="1" data-uid="${c.uid}" aria-label="Move ${esc(c.name)} later" ${i === draft.length - 1 ? "disabled" : ""}>&rarr;</button>
         </div>
       </li>`;
   }
