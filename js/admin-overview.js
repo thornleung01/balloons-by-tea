@@ -407,6 +407,59 @@
     wireNavLinks(el);
   }
 
+  /* Quotes waiting for a reply: status 'quoted' for at least
+     quote_followup_days (Settings, Payments), oldest first. The follow-up and
+     mark-lost actions live in js/admin-quotes.js; the arithmetic in
+     js/admin-payments-core.js. quote_sent_at needs 80-payments.sql; without
+     it the order's created_at is used. */
+  async function renderQuotes(el, ordersP, settingsP, alive) {
+    const [orders, settings] = await Promise.all([ordersP, settingsP.catch(() => ({}))]);
+    if (!alive()) return;
+    const core = window.AdminPaymentsCore;
+    const quotes = window.AdminQuotes;
+    if (!core || !quotes) { el.hidden = true; el.innerHTML = ""; return; }
+    el.hidden = false;
+    const days = quotes.followupDays(settings);
+    const due = core.quotesToFollowUp(orders, days, new Date());
+    const countBadge = due.length ? `<span class="a-badge a-badge--neutral ov-count">${due.length}</span>` : "";
+    const head = cardHead("Quotes waiting for a reply", "receipt", `<span class="ov-head-group">${countBadge}<button type="button" class="ov-head-link" ${navAttrs("orders", { status: "quoted" })}>View quoted</button></span>`);
+    if (!due.length) {
+      el.innerHTML = `${head}${emptyHtml("check", "No quotes waiting", `Quoted orders with no reply after ${plural(days, "day")} show up here.`, emptyAction("View quoted orders", "orders", { status: "quoted" }))}`;
+      wireNavLinks(el);
+      return;
+    }
+    const LIMIT = 6;
+    const hasStamp = orders.some((o) => Object.prototype.hasOwnProperty.call(o, "quote_sent_at"));
+    const rows = due.slice(0, LIMIT).map(({ order: o, days: age }, i) => {
+      const tone = core.quoteTone(age, days);
+      const amount = orderAmount(o);
+      const day = orderEventDay(o);
+      return `<li class="ov-quote">
+          <button type="button" class="ov-quote-main" ${navAttrs("orders", { orderId: String(o.id) })}>
+            <span class="ov-event-name">${escapeHtml(o.name || "No name")}</span>
+            <span class="ov-event-meta">${amount == null ? "No total yet" : escapeHtml(money(amount))}${day ? ` · event ${escapeHtml(friendlyDay(day))}` : ""}</span>
+          </button>
+          <span class="a-badge ${tone ? `a-badge--${tone}` : "a-badge--neutral"} ov-quote-age">${escapeHtml(core.quoteAgeLabel(age))}</span>
+          <span class="ov-quote-actions">
+            <button type="button" class="btn btn-outline btn-sm" data-quote-follow="${i}">Send follow-up</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-quote-lost="${i}">Mark lost</button>
+          </span>
+        </li>`;
+    });
+    el.innerHTML = `${head}
+      <ul class="ov-quotes-list">${rows.join("")}</ul>
+      ${due.length > LIMIT ? `<p class="ov-note">Showing ${LIMIT} of ${due.length}. <button type="button" class="ov-head-link" ${navAttrs("orders", { status: "quoted", sort: "oldest" })}>See all quoted</button></p>` : ""}
+      ${hasStamp ? "" : `<p class="ov-note">Counting from the day each order was placed. Run supabase-migrations/80-payments.sql to count from the day it was quoted.</p>`}`;
+    wireNavLinks(el);
+    el.querySelectorAll("[data-quote-follow]").forEach((b) => b.addEventListener("click", () => quotes.sendFollowUp(due[Number(b.dataset.quoteFollow)].order)));
+    el.querySelectorAll("[data-quote-lost]").forEach((b) => b.addEventListener("click", async () => {
+      const item = due[Number(b.dataset.quoteLost)];
+      b.disabled = true;
+      if (await quotes.markLost(item.order, item.days)) refreshOverviewPanel();
+      else b.disabled = false;
+    }));
+  }
+
   async function renderHeadsUp(el, client, settingsP, alive) {
     const today = startOfToday();
     const horizon = addDays(today, 13);
@@ -578,7 +631,8 @@
       runCard(seq, "ovUnpaid", "Unpaid balances", "receipt", (el) => renderUnpaid(el, ordersP, alive), "stat"),
       runCard(seq, "ovRevenue", "Revenue this month", "chart", async (el) => { await ordersP.catch(() => {}); return renderRevenue(el, ordersP, alive); }, "stat"),
       runCard(seq, "ovEvents", "Events in the next 7 days", "truck", (el) => renderEvents(el, ordersP, alive), "list"),
-      runCard(seq, "ovHeadsUp", "Heads-up", "help", (el) => renderHeadsUp(el, client, settingsP, alive), "bars"),
+      runCard(seq, "ovQuotes", "Quotes waiting for a reply", "receipt", (el) => renderQuotes(el, ordersP, settingsP, alive), "list"),
+      runCard(seq, "ovHeadsUp","Heads-up", "help", (el) => renderHeadsUp(el, client, settingsP, alive), "bars"),
       runCard(seq, "ovTopProducts", "Top products (30 days)", "box", (el) => renderTopProducts(el, client, ordersP, alive), "bars")
     ]);
   }

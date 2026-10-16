@@ -58,6 +58,7 @@ interface NormalizedOrder {
   notes: string;
   attachmentCount: number;
   source: string;
+  paymentReference: string;
   publicToken: string;
 }
 
@@ -179,6 +180,7 @@ function normalizeOrder(r: Json): NormalizedOrder {
     notes: str(r.notes, 8000),
     attachmentCount: attachments,
     source: str(r.source, 100),
+    paymentReference: str(r.payment_reference, 40),
     publicToken: str(r.public_token, 60),
   };
 }
@@ -559,7 +561,9 @@ async function notify(record: Json, test: boolean): Promise<Response> {
       const tpl = await readCustomerSettings();
       const subject = (test ? "[TEST preview] " : "") + fillTemplate(tpl.subject, order);
       const trackLink = customerLink(order);
-      const text = fillTemplate(tpl.body, order) + (trackLink ? `\n\nTrack your order: ${trackLink}` : "");
+      let text = fillTemplate(tpl.body, order) + (trackLink ? `\n\nTrack your order: ${trackLink}` : "");
+      // Payment reference from supabase-migrations/80-payments.sql; only present once that has been run.
+      if (order.paymentReference) text += `\n\nPayment reference: ${order.paymentReference}\nIf you pay by e-transfer, please put this reference in the message.`;
       const html = customerHtml(text);
       customer = await sendEmail(to, subject, html, text, ownerTo[0]);
     }
