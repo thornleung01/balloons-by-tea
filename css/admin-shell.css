@@ -93,7 +93,8 @@
 #navPanel > .admin-card > h2,
 #faqPanel > .admin-card > h2,
 #settingsPanel .settings-head h2,
-#activityPanel .orders-head > h2 {
+#activityPanel .orders-head > h2,
+#reviewsPanel .rv-head-text > h2 {
   margin: 0 0 var(--a-space-3);
   font-family: var(--a-font-display); font-weight: var(--a-weight-semibold); font-size: var(--a-text-2xl);
   line-height: var(--a-leading-tight); letter-spacing: 0; text-transform: none; color: var(--a-text);
@@ -105,7 +106,8 @@
   line-height: var(--a-leading-tight); letter-spacing: 0; color: var(--a-text);
 }
 #ordersPanel .orders-head > h2, #analyticsPanel .orders-head > h2, #activityPanel .orders-head > h2,
-#trashPanel .orders-head > h2, #settingsPanel .settings-head h2, #overviewPanel .overview-title { margin-bottom: 0; }
+#trashPanel .orders-head > h2, #settingsPanel .settings-head h2, #overviewPanel .overview-title,
+#reviewsPanel .rv-head-text > h2 { margin-bottom: 0; }
 .admin-body :is(.safety-block, .team-add, .restore-section, .availability-section, .analytics-card, .unused-photos-head) h3,
 .admin-body .delivery-area-list-title, .admin-body .notify-subheading {
   margin: 0 0 var(--a-space-2);
@@ -118,7 +120,7 @@
   #ordersPanel .orders-head > h2, #analyticsPanel .orders-head > h2,
   #deliveryPanel > .admin-card > h2, #collectionsPanel > .admin-card > h2, #libraryPanel > .admin-card > h2,
   #galleryPanel .gallery-admin-head h2, #navPanel > .admin-card > h2, #faqPanel > .admin-card > h2,
-  #settingsPanel .settings-head h2, #activityPanel .orders-head > h2 { font-size: var(--a-text-xl); }
+  #settingsPanel .settings-head h2, #activityPanel .orders-head > h2, #reviewsPanel .rv-head-text > h2 { font-size: var(--a-text-xl); }
   #settingsPanel > :not(.settings-head) > h2, #settingsPanel .settings-fieldset > legend { font-size: var(--a-text-lg); }
 }
 
