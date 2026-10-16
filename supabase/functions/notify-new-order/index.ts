@@ -23,6 +23,7 @@
 //   RESEND_API_KEY, NOTIFY_EMAIL_TO, NOTIFY_EMAIL_FROM   required for email
 //   NOTIFY_WEBHOOK_SECRET                                required for the trigger
 //   ADMIN_URL                                            e.g. https://example.com/admin.html
+//   SITE_URL                                             optional, e.g. https://example.com/ (customer order links; default: ADMIN_URL's folder)
 //   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM, NOTIFY_SMS_TO   optional SMS
 //   NOTIFY_CUSTOMER=true                                 optional customer email
 //   BUSINESS_NAME                                        optional, default "Balloons by Tea"
@@ -57,6 +58,7 @@ interface NormalizedOrder {
   attachmentCount: number;
   source: string;
   paymentReference: string;
+  publicToken: string;
 }
 
 type SendResult = { status: "sent" | "skipped" | "failed"; detail?: string };
@@ -168,6 +170,7 @@ function normalizeOrder(r: Json): NormalizedOrder {
     attachmentCount: attachments,
     source: str(r.source, 100),
     paymentReference: str(r.payment_reference, 40),
+    publicToken: str(r.public_token, 60),
   };
 }
 
@@ -201,6 +204,17 @@ function adminLink(): string {
   const base = env("ADMIN_URL");
   if (!base) return "";
   return base.split("#")[0] + "#orders";
+}
+
+/* The customer's order status page, or "" when the order has no link token or
+   no site address is known. SITE_URL (e.g. https://example.com/) wins; else the
+   folder that ADMIN_URL lives in. */
+function customerLink(o: NormalizedOrder): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(o.publicToken)) return "";
+  let base = env("SITE_URL");
+  if (!base && env("ADMIN_URL")) base = env("ADMIN_URL").split("#")[0].replace(/[^/]*$/, "");
+  if (!/^https?:\/\//i.test(base)) return "";
+  return base.replace(/\/?$/, "/") + "order.html?t=" + o.publicToken;
 }
 
 function itemLineText(l: OrderLine): string {
@@ -238,6 +252,7 @@ function ownerText(o: NormalizedOrder, test: boolean): string {
   if (o.attachmentCount) lines.push("", `Photos attached: ${o.attachmentCount}`);
   const link = adminLink();
   if (link) lines.push("", `Open in admin: ${link}`);
+  if (customerLink(o)) lines.push(`Customer link: ${customerLink(o)}`);
   return lines.join("\n");
 }
 
@@ -352,6 +367,7 @@ export function ownerHtml(o: NormalizedOrder, test: boolean): string {
     row("Phone", o.phone ? (phoneHref ? emLink(`tel:${phoneHref}`, o.phone) : escapeHtml(o.phone)) : "-"),
     row("Email", o.email ? emLink(`mailto:${o.email}`, o.email) : "-"),
     o.address ? row("Address", multiline(o.address)) : "",
+    customerLink(o) ? row("Customer link", emLink(customerLink(o), "View as customer")) : "",
   ].join("");
 
   let items = "";
@@ -532,7 +548,8 @@ async function notify(record: Json, test: boolean): Promise<Response> {
     } else {
       const tpl = await readCustomerSettings();
       const subject = (test ? "[TEST preview] " : "") + fillTemplate(tpl.subject, order);
-      let text = fillTemplate(tpl.body, order);
+      const trackLink = customerLink(order);
+      let text = fillTemplate(tpl.body, order) + (trackLink ? `\n\nTrack your order: ${trackLink}` : "");
       // Payment reference from supabase-migrations/80-payments.sql; only present once that has been run.
       if (order.paymentReference) text += `\n\nPayment reference: ${order.paymentReference}\nIf you pay by e-transfer, please put this reference in the message.`;
       const html = customerHtml(text);

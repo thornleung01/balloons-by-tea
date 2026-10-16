@@ -13,13 +13,10 @@
 (function () {
   const KEYS = ["payment_etransfer_email", "payment_instructions", "payment_deposit_percent", "quote_followup_days"];
   const DEFAULTS = { payment_deposit_percent: "50", quote_followup_days: "3" };
+  // The customer's order page fills only these two.
   const PLACEHOLDERS = [
-    { key: "name", hint: "Customer's first name" },
     { key: "reference", hint: "Payment reference like BT-7K3Q9" },
-    { key: "amount", hint: "Amount to pay now" },
-    { key: "etransfer_email", hint: "Your e-transfer email" },
-    { key: "date", hint: "Event date" },
-    { key: "total", hint: "Order total" }
+    { key: "etransfer_email", hint: "Your e-transfer email" }
   ];
   const DEFAULT_INSTRUCTIONS_HINT = "Leave empty to use the built-in wording.";
 
@@ -76,14 +73,13 @@
 
   function renderPreview() {
     const out = $("pay-instructions-preview");
-    if (!out || !window.AdminOrderMessages) return;
+    if (!out) return;
     const v = values();
     const text = v.payment_instructions || "";
     if (!text) { out.textContent = DEFAULT_INSTRUCTIONS_HINT; return; }
-    const sample = { name: "Jamie Rivera", payment_reference: "BT-7K3Q9", total_amount: 240, amount_paid: 0, deposit_amount: 120, status: "quoted", items: [] };
-    const filled = text
-      .replace(/\{etransfer_email\}/g, v.payment_etransfer_email || "payments@example.com");
-    out.textContent = window.AdminOrderMessages.fillTemplate(filled, sample);
+    out.textContent = text
+      .replace(/\{etransfer_email\}/g, v.payment_etransfer_email || "payments@example.com")
+      .replace(/\{reference\}/g, "BT-7K3Q9");
   }
 
   function build(root) {
@@ -97,12 +93,12 @@
         <p class="a-inline-error" id="pay-etransfer-email-error" role="alert" hidden></p>
       </div>
       <div class="field">
-        <label for="pay-instructions">Payment instructions message</label>
-        <div class="msgtpl-chips" role="group" aria-label="Insert a placeholder into the payment instructions">
+        <label for="pay-instructions">How to pay (shown on the customer's order page)</label>
+        <div class="msgtpl-chips" role="group" aria-label="Insert a placeholder into the how-to-pay text">
           ${PLACEHOLDERS.map((p) => `<button type="button" class="msgtpl-chip" data-pay-insert="{${p.key}}" title="${p.hint}">{${p.key}}</button>`).join("")}
         </div>
-        <textarea id="pay-instructions" rows="6" maxlength="2000" placeholder="Hi {name}! Please send {amount} by e-transfer to {etransfer_email}. Put {reference} in the message."></textarea>
-        <p class="field-note">${DEFAULT_INSTRUCTIONS_HINT} You can still edit the wording for one customer before you send it. If you have written different wording in the "Payment instructions" box under Orders, Message templates, that one is used instead.</p>
+        <textarea id="pay-instructions" rows="6" maxlength="2000" placeholder="Send your e-transfer to {etransfer_email} and put {reference} in the message."></textarea>
+        <p class="field-note">Plain text. Only {reference} and {etransfer_email} are filled in. The order page shows it to customers who still owe money. The "Payment instructions" message you send from an order has its own wording under Orders, Message templates. ${DEFAULT_INSTRUCTIONS_HINT}</p>
         <div class="msgtpl-preview">
           <span class="msgtpl-preview-label">Preview with a sample order</span>
           <div class="msgtpl-preview-text" id="pay-instructions-preview" aria-live="off"></div>
