@@ -2,8 +2,9 @@
 -- 90-customers.sql — Customers tab: private notes, tags and "do not contact"
 -- ==========================================================================
 -- Run in Supabase: Dashboard -> SQL Editor -> New query -> paste this whole
--- file -> Run. Run it AFTER supabase-setup.sql and 30-safety.sql (it uses
--- public.is_admin() and public.is_staff_or_admin()). Safe to re-run: if not
+-- file -> Run. Run it AFTER supabase-setup.sql (it uses public.is_admin()), and
+-- preferably after 30-safety.sql too (public.is_staff_or_admin(), so staff
+-- can keep notes; without it only the owner can). Safe to re-run: if not
 -- exists / create or replace / drop ... if exists only. It never drops a
 -- table or a column and never edits a row of your shop data.
 --
@@ -66,24 +67,30 @@ alter table public.customer_notes enable row level security;
 -- 2. Policies (owner + staff read/write, owner-only delete)
 -- --------------------------------------------------------------------------
 
-drop policy if exists "Staff and owner can read customer notes" on public.customer_notes;
-create policy "Staff and owner can read customer notes"
-  on public.customer_notes for select
-  to authenticated
-  using (public.is_staff_or_admin());
+-- Staff access needs public.is_staff_or_admin() from 30-safety.sql. If that
+-- file has not been run yet, only the owner gets access for now; re-run this
+-- file after running 30-safety.sql to add staff.
+do $$
+declare
+  v_check text := case
+    when pg_catalog.to_regprocedure('public.is_staff_or_admin()') is not null then 'public.is_staff_or_admin()'
+    else 'public.is_admin()'
+  end;
+begin
+  if v_check = 'public.is_admin()' then
+    raise notice '90-customers: 30-safety.sql not installed yet, only the owner can use customer notes (re-run this file after 30-safety.sql to add staff)';
+  end if;
 
-drop policy if exists "Staff and owner can add customer notes" on public.customer_notes;
-create policy "Staff and owner can add customer notes"
-  on public.customer_notes for insert
-  to authenticated
-  with check (public.is_staff_or_admin());
+  drop policy if exists "Staff and owner can read customer notes" on public.customer_notes;
+  execute pg_catalog.format('create policy "Staff and owner can read customer notes" on public.customer_notes for select to authenticated using (%s)', v_check);
 
-drop policy if exists "Staff and owner can edit customer notes" on public.customer_notes;
-create policy "Staff and owner can edit customer notes"
-  on public.customer_notes for update
-  to authenticated
-  using (public.is_staff_or_admin())
-  with check (public.is_staff_or_admin());
+  drop policy if exists "Staff and owner can add customer notes" on public.customer_notes;
+  execute pg_catalog.format('create policy "Staff and owner can add customer notes" on public.customer_notes for insert to authenticated with check (%s)', v_check);
+
+  drop policy if exists "Staff and owner can edit customer notes" on public.customer_notes;
+  execute pg_catalog.format('create policy "Staff and owner can edit customer notes" on public.customer_notes for update to authenticated using (%s) with check (%s)', v_check, v_check);
+end
+$$;
 
 drop policy if exists "Admin can delete customer notes" on public.customer_notes;
 create policy "Admin can delete customer notes"
@@ -107,10 +114,10 @@ set search_path = ''
 as $$
 begin
   new.updated_at := pg_catalog.now();
-  new.updated_by := pg_catalog.coalesce(pg_catalog.lower(auth.email()), '');
+  new.updated_by := coalesce(pg_catalog.lower(auth.email()), '');
   new.customer_key := pg_catalog.btrim(new.customer_key);
-  new.notes := pg_catalog.coalesce(new.notes, '');
-  new.tags := pg_catalog.coalesce(new.tags, '{}');
+  new.notes := coalesce(new.notes, '');
+  new.tags := coalesce(new.tags, '{}');
   return new;
 end;
 $$;
