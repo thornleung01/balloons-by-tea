@@ -129,6 +129,7 @@ function ensureProductDetail() {
             <h2 class="pd-title" id="pdTitle" tabindex="-1"></h2>
             <p class="pd-price"></p>
             <p class="pd-stock-note" hidden></p>
+            <p class="pd-notice" hidden></p>
             <div class="pd-options" hidden></div>
             <p class="pd-desc"></p>
             <button type="button" class="pd-share">${PD_ICONS.share}<span>Share</span></button>
@@ -209,6 +210,11 @@ function renderProductDetail() {
   stockNote.hidden = !(soldOut || (typeof item.stock === "number" && item.stock > 0 && item.stock <= 3));
   stockNote.textContent = soldOut ? "Sold out" : `Only ${item.stock} left`;
   stockNote.classList.toggle("is-sold-out", soldOut);
+  // "Needs 3 days notice" (minimum notice, supabase-migrations/70-checkout-rules.sql).
+  const noticeNote = root.querySelector(".pd-notice");
+  const noticeText = typeof productNoticeText === "function" ? productNoticeText(item) : "";
+  noticeNote.hidden = !noticeText;
+  noticeNote.textContent = noticeText;
 
   const desc = root.querySelector(".pd-desc");
   desc.textContent = String(item.description || "").trim(); // CSS pre-line keeps its line breaks

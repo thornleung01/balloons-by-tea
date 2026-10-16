@@ -2829,6 +2829,21 @@ html.pd-lock { overflow: hidden; }
 .pd-add.is-sold-out { opacity: 0.6; cursor: not-allowed; }
 
 /* ==========================================================================
+   Checkout rules: minimum notice, delivery fee, tax (js/checkout-rules.js)
+   ========================================================================== */
+.product-notice, .pd-notice { margin: 0; font-size: 0.78rem; font-weight: 600; color: var(--color-fg-soft); }
+.product-body .product-notice { margin-top: -2px; margin-bottom: 6px; }
+.pd-notice { margin: -8px 0 var(--space-2); font-size: 0.85rem; }
+.checkout-notice-note { color: var(--color-fg-soft); font-weight: 600; }
+.checkout-notice-note[hidden] { display: none; }
+.drawer-totals { margin-bottom: var(--space-2); }
+.drawer-totals[hidden] { display: none; }
+.drawer-totals-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); font-size: 0.9rem; padding: 3px 0; color: var(--color-fg-soft); }
+.drawer-totals-row.is-total { border-top: 1px solid var(--color-border); margin-top: 4px; padding-top: 8px; font-weight: 700; font-size: 1.1rem; color: var(--color-fg); }
+.drawer-totals-row.is-muted, .order-summary-row.is-muted { font-size: 0.8rem; color: var(--color-fg-faint); }
+.order-summary-row.is-subtotal { border-top: 1px solid var(--color-border); margin-top: 4px; }
+
+/* ==========================================================================
    Reviews (js/reviews.js): hidden until there is at least one real review
    ========================================================================== */
 .section.reviews-pending { display: none; }

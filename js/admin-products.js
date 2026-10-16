@@ -55,6 +55,9 @@ let trashedProductsCache = [];
    rows carry its columns). null = unknown yet (no rows to look at), in
    which case saves try the new columns and fall back if they're missing. */
 let productExtrasAvailable = null;
+/* Same idea for the minimum-notice column (supabase-migrations/70-checkout-rules.sql):
+   null = not known yet, true/false once a product list has loaded. */
+let productNoticeAvailable = null;
 
 /* Columns added by supabase-migrations/40-products.sql. */
 const PRODUCT_EXTRA_COLUMNS = [
@@ -87,6 +90,14 @@ async function saveProductPayload(client, payload, id) {
   let body = productExtrasAvailable === false ? stripProductExtras(payload) : payload;
   let { data, error } = await run(body);
   let extrasDropped = body !== payload;
+  // Only the minimum-notice column is missing (migration 70 not run yet): keep
+  // every other extra and drop just that one.
+  if (error && isMissingProductColumnError(error) && "min_notice_days" in body && /min_notice_days/.test(error.message || "")) {
+    productNoticeAvailable = false;
+    body = { ...body };
+    delete body.min_notice_days;
+    ({ data, error } = await run(body));
+  }
   if (error && isMissingProductColumnError(error)) {
     productExtrasAvailable = false;
     body = stripProductExtras(payload);
@@ -123,7 +134,10 @@ async function refreshItemList() {
   productsLoadedOnce = true;
 
   const rows = data || [];
-  if (rows.length) productExtrasAvailable = "deleted_at" in rows[0];
+  if (rows.length) {
+    productExtrasAvailable = "deleted_at" in rows[0];
+    productNoticeAvailable = "min_notice_days" in rows[0];
+  }
   productsCache = rows.filter((row) => !row.deleted_at);
   trashedProductsCache = rows.filter((row) => row.deleted_at);
   selectedProductIds.clear();

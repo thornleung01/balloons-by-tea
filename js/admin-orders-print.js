@@ -50,6 +50,8 @@
     .qty { width: 14mm; font-size: 13pt; font-weight: 800; text-align: center; }
     .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     tfoot td { font-weight: 800; border-bottom: none; border-top: 2px solid #000; }
+    tfoot tr.sum td { font-weight: 400; border-top: 1px solid #000; }
+    tfoot tr.sum:last-child td { border-top: 1px solid #000; }
     .sub { font-size: 9.5pt; margin-top: .5mm; }
     .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
     .box { border: 1.5px solid #000; border-radius: 2mm; padding: 2.5mm 3mm; min-height: 14mm; break-inside: avoid; }
@@ -131,8 +133,21 @@
         const addons = orderItemAddonsText(l);
         return `<tr><td class="qty">${esc(l.qty || 1)}</td><td>${esc(l.name || "Item")}${variant ? `<div class="sub">${esc(variant)}</div>` : ""}${addons ? `<div class="sub">+ ${esc(addons)}</div>` : ""}</td><td class="num">${esc(formatOrderMoney(l.line_total))}</td></tr>`;
       }).join("")}</tbody>
-      ${total !== null ? `<tfoot><tr><td></td><td>Total</td><td class="num">${esc(formatOrderMoney(total))}</td></tr></tfoot>` : ""}
+      ${totalsFootHtml(order, total)}
     </table>`;
+  }
+
+  /* Subtotal / Delivery / Tax / Total when the order has a delivery fee or
+     tax (js/admin-checkout-rules.js), else the single Total row. The business
+     tax number, when saved, is printed under a taxed order. */
+  function totalsFootHtml(order, total) {
+    const rows = window.AdminCheckoutRules ? window.AdminCheckoutRules.orderTotalsRows(order) : [];
+    if (rows.length) {
+      const taxNo = window.AdminCheckoutRules.taxNumber();
+      const taxed = rows.some((r) => !["Subtotal", "Total", "Adjustment"].includes(r.label) && !/^Delivery/.test(r.label));
+      return `<tfoot>${rows.map((r, i) => `<tr${i ? ' class="sum"' : ""}><td></td><td>${esc(r.label)}</td><td class="num">${esc(r.value)}</td></tr>`).join("")}${taxed && taxNo ? `<tr class="sum"><td></td><td colspan="2">Tax no. ${esc(taxNo)}</td></tr>` : ""}</tfoot>`;
+    }
+    return total !== null ? `<tfoot><tr><td></td><td>Total</td><td class="num">${esc(formatOrderMoney(total))}</td></tr></tfoot>` : "";
   }
 
   function moneyHtml(order) {
@@ -209,6 +224,12 @@
     return m ? m[1].padStart(2, "0") + m[2] : (t ? "50" + t : "99");
   }
 
+  // "incl. delivery $15" under an order's total on the day sheet, when it has one.
+  function dayTotalNote(order) {
+    const note = window.AdminCheckoutRules ? window.AdminCheckoutRules.orderTotalsNote(order) : "";
+    return note ? `<div class="sub">${esc(note)}</div>` : "";
+  }
+
   /* One compact table, sorted by time, with totals. */
   function scheduleHtml(title, orders) {
     const totals = orders.reduce((acc, o) => {
@@ -230,7 +251,7 @@
             <td class="time-col">${esc(formatOrderTime(orderEventTime(o)) || "TBC")}</td>
             <td>${esc(o.name || "(no name)")}<div class="sub">${esc(o.phone || "")}</div></td>
             <td class="addr">${esc(o.fulfillment === "pickup" ? "Pick-up" : (o.address || "Address not given"))}</td>
-            <td class="num">${esc(orderTotalLabel(o))}</td>
+            <td class="num">${esc(orderTotalLabel(o))}${dayTotalNote(o)}</td>
             <td class="num">${b === null ? "" : esc(money(b))}</td>
           </tr>`;
         }).join("")}</tbody>

@@ -123,10 +123,17 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
     return result || cached;
   }
 
-  /* null when the date is fine (or empty), otherwise the message to show. */
-  function problemFor(iso, data) {
+  /* null when the date is fine (or empty), otherwise the message to show.
+     `kind` ("checkout" / "custom_order") lets the minimum-notice rule
+     (js/checkout-rules.js, absent = no rule) speak before the database
+     checks do. */
+  function problemFor(iso, data, kind) {
     if (!iso || !ISO_DAY_RE.test(iso)) return null;
     if (iso < todayIso()) return "That date has already passed — please pick a date from today onward.";
+    if (kind && window.AuraCheckout) {
+      const tooSoon = window.AuraCheckout.noticeProblem(iso, kind);
+      if (tooSoon) return tooSoon;
+    }
     if (!data) return null;
     if (data.blocked.has(iso)) return `Sorry, we're not taking orders for ${friendlyDate(iso)} — please pick another date.`;
     if (data.full.has(iso)) return `Sorry, we're fully booked on ${friendlyDate(iso)} — please pick another date.`;
@@ -177,13 +184,23 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
     input.addEventListener("change", async () => {
       const value = input.value;
       // Past dates can be flagged immediately, no network needed.
-      showProblem(field, input, problemFor(value, cached));
+      showProblem(field, input, problemFor(value, cached, field.kind));
       if (!value || !ISO_DAY_RE.test(value) || value < todayIso()) return;
       const data = await loadOnce();
       if (input.value !== value) return; // customer changed it again meanwhile
-      showProblem(field, input, problemFor(value, data));
+      showProblem(field, input, problemFor(value, data, field.kind));
     });
   }
+
+  // Re-run the inline check on a field (the cart or a rule changed under a
+  // date the customer already picked). Used by js/checkout-rules.js.
+  function recheck(inputId) {
+    const field = FIELDS.find((f) => f.inputId === inputId);
+    const input = field && document.getElementById(inputId);
+    if (!input || !input.value) return;
+    showProblem(field, input, problemFor(input.value, cached, field.kind));
+  }
+  window.OrderAvailability = { load: loadOnce, peek: () => cached, recheck };
 
   window.ORDER_GUARDS.push(async ({ form, kind }) => {
     const field = FIELDS.find((f) => f.kind === kind && f.formId === form.id);
@@ -193,8 +210,8 @@ window.ORDER_GUARDS = window.ORDER_GUARDS || [];
     const value = input.value;
     if (!value) return null; // optional on checkout; required-ness is app.js's job
 
-    let message = problemFor(value, null); // past date — no database needed
-    if (!message) message = problemFor(value, await loadFresh());
+    let message = problemFor(value, null, kind); // past date / short notice — no database needed
+    if (!message) message = problemFor(value, await loadFresh(), kind);
     if (!message) {
       // Clear a stale inline message (runOrderGuards only clears the
       // form-level error).
