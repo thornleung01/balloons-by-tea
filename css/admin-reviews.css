@@ -125,6 +125,7 @@
   #reviewsPanel .rv-head-actions { width: 100%; }
   #reviewsPanel .rv-head-actions .btn { flex: 1 1 calc(50% - var(--a-space-2)); }
   #reviewsPanel .rv-actions { flex: 1 0 100%; justify-content: flex-start; }
+  #reviewsPanel .rv-row .drag-handle { display: none; } /* touch: use the Move up / down buttons */
   #reviewsPanel .rv-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   #reviewsPanel .rv-filters::-webkit-scrollbar { display: none; }
   #reviewsPanel .rv-filters > * { flex: none; }
