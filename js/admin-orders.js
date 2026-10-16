@@ -961,6 +961,7 @@ function ensureOrderDrawer() {
       <div class="order-drawer-body" id="orderDrawerBody"></div>
       <div class="order-drawer-foot" id="orderDrawerFoot">
         <button type="button" class="orders-export-btn" id="orderDrawerPrint">Print work order</button>
+        <button type="button" class="orders-export-btn" id="orderDrawerCustomer" hidden>View customer</button>
         <button type="button" class="orders-export-btn order-drawer-foot-close" id="orderDrawerFootClose">Close</button>
       </div>
     </aside>`;
@@ -975,6 +976,16 @@ function ensureOrderDrawer() {
   });
   wrap.querySelector("#orderDrawerPrint").addEventListener("click", () => {
     if (window.AdminOrderPrint && orderDrawerOrder) window.AdminOrderPrint.printOrder(orderDrawerOrder);
+  });
+  // Customers tab (js/admin-customers.js, loaded after this file): the button only
+  // shows when that tab exists. Close this panel first: both panels share a layer.
+  const customerBtn = wrap.querySelector("#orderDrawerCustomer");
+  customerBtn.hidden = typeof window.openCustomerForOrder !== "function";
+  customerBtn.addEventListener("click", async () => {
+    if (typeof window.openCustomerForOrder !== "function" || !orderDrawerOrder) return;
+    const id = orderDrawerOrder.id;
+    await closeOrderDrawer();
+    if (wrap.hidden) window.openCustomerForOrder(id);
   });
   // Another layer (confirm dialog, photo lightbox) is on top: leave keys to it.
   const layerOnTop = () => Boolean(document.querySelector("#adminPhotoPreview.open, .aui-backdrop"));
