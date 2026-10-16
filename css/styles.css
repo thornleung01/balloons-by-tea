@@ -2827,3 +2827,13 @@ html.pd-lock { overflow: hidden; }
 .pd-addon-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pd-addon-price { color: var(--color-fg-soft); font-weight: 700; white-space: nowrap; }
 .pd-add.is-sold-out { opacity: 0.6; cursor: not-allowed; }
+
+/* ==========================================================================
+   Reviews (js/reviews.js): hidden until there is at least one real review
+   ========================================================================== */
+.section.reviews-pending { display: none; }
+.review-author { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.review-photo { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.review-source { font-weight: 600; color: var(--color-fg-soft); }
+a.review-source { text-decoration: underline; text-underline-offset: 2px; }
+a.review-source:hover { color: var(--color-fg); }

@@ -1362,85 +1362,9 @@ function initCheckoutForm() {
 }
 
 /* ==========================================================================
-   Review carousel (homepage) — one review at a time, prev/next + dots,
-   gentle auto-advance. Placeholder reviews — swap in real ones any time.
+   Review carousel (homepage): lives in js/reviews.js. Only real, published
+   reviews are ever shown; the section stays hidden when there are none.
    ========================================================================== */
-const REVIEWS = [
-  { name: "Sarah M.", rating: 5, text: "Absolutely stunning balloon arch for our anniversary! Every guest was asking who did it.", tag: "Anniversary Collection" },
-  { name: "James T.", rating: 5, text: "Ordered a custom balloon set for my son's birthday and it exceeded expectations.", tag: "Birthday Collection" },
-  { name: "Priya K.", rating: 5, text: "The kids loved their balloon bouquet! Great quality and fast delivery.", tag: "Kids Collection" },
-  { name: "David L.", rating: 4, text: "Professional service for our corporate event. The backdrop was a huge hit with clients.", tag: "Other Occasions" },
-  { name: "Megan R.", rating: 5, text: "Beautiful arrangement, exactly what we asked for. Will definitely order again!", tag: "Anniversary Collection" },
-  { name: "Alex W.", rating: 5, text: "Quick response on WhatsApp and the custom order process was so easy from start to finish.", tag: "Custom Order" }
-];
-
-function reviewStarSVG(filled) {
-  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="${filled ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5"><path d="M12 2.5l2.9 6.1 6.6.9-4.8 4.7 1.1 6.6L12 17.6l-5.8 3.2 1.1-6.6-4.8-4.7 6.6-.9z" stroke-linejoin="round"/></svg>`;
-}
-
-let reviewIndex = 0;
-let reviewAutoTimer = null;
-
-function renderReview(index) {
-  const track = document.getElementById("reviewTrack");
-  if (!track) return;
-  const r = REVIEWS[index];
-  track.innerHTML = `
-    <p class="review-text">"${escapeHtml(r.text)}"</p>
-    <p class="review-author">${escapeHtml(r.name)}</p>
-    <p class="review-tag">${escapeHtml(r.tag)}</p>
-  `;
-  document.querySelectorAll(".carousel-dot").forEach((dot, i) => {
-    dot.classList.toggle("active", i === index);
-    dot.setAttribute("aria-current", i === index ? "true" : "false");
-  });
-}
-
-function goToReview(index) {
-  reviewIndex = (index + REVIEWS.length) % REVIEWS.length;
-  renderReview(reviewIndex);
-}
-
-function resetReviewAutoAdvance() {
-  clearInterval(reviewAutoTimer);
-  reviewAutoTimer = setInterval(() => goToReview(reviewIndex + 1), 6000);
-}
-
-async function initReviewCarousel() {
-  const track = document.getElementById("reviewTrack");
-  if (!track) return;
-
-  if (typeof fetchGoogleReviews === "function") {
-    const liveReviews = await fetchGoogleReviews();
-    if (liveReviews && liveReviews.length) {
-      REVIEWS.length = 0;
-      REVIEWS.push(...liveReviews);
-      const attribution = document.getElementById("reviewsAttribution");
-      if (attribution) attribution.hidden = false;
-    }
-  }
-
-  const dotsWrap = document.getElementById("reviewDots");
-  dotsWrap.innerHTML = REVIEWS.map((_, i) => `<button type="button" class="carousel-dot" aria-label="Go to review ${i + 1}"></button>`).join("");
-  dotsWrap.querySelectorAll(".carousel-dot").forEach((dot, i) => {
-    dot.addEventListener("click", () => {
-      goToReview(i);
-      resetReviewAutoAdvance();
-    });
-  });
-
-  document.getElementById("reviewPrev").addEventListener("click", () => {
-    goToReview(reviewIndex - 1);
-    resetReviewAutoAdvance();
-  });
-  document.getElementById("reviewNext").addEventListener("click", () => {
-    goToReview(reviewIndex + 1);
-    resetReviewAutoAdvance();
-  });
-
-  renderReview(0);
-  resetReviewAutoAdvance();
-}
 
 /* ==========================================================================
    Custom order form (custom-order.html) — reuses the same submitOrder()
@@ -1677,7 +1601,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   })();
   const siteContentPromise = typeof loadSiteContent === "function" ? loadSiteContent() : Promise.resolve(false);
   const layoutOverridesPromise = typeof loadLayoutOverrides === "function" ? loadLayoutOverrides() : Promise.resolve(false);
-  const reviewCarouselPromise = initReviewCarousel();
+  const reviewCarouselPromise = typeof initReviewCarousel === "function" ? initReviewCarousel(siteContentPromise) : Promise.resolve();
 
   await catalogLoadPromise;
   await siteContentPromise;
