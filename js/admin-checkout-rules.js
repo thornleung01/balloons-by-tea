@@ -275,6 +275,7 @@
     btn.disabled = false;
     if (error) return setStatus("Couldn't save: " + error.message, "error");
     baseline = { ...next };
+    loadRules();
     fill(next);
     setStatus("Saved. The website uses these rules now.", "success");
     if (typeof adminToast === "function") adminToast("Order rules saved", "success");
@@ -304,9 +305,89 @@
     if (getSupabaseClient() && dash && !dash.hidden) load();
   }
 
+  /* ===== For the Orders tab, printouts and exports ===== */
+
+  // The saved tax settings, read once per login for labelling orders.
+  let rules = null;   // { mode, rate, label, number }
+  async function loadRules() {
+    const client = getSupabaseClient();
+    if (!client) return null;
+    try {
+      const { data, error } = await client.from("site_settings").select("key,value").in("key", ALL_KEYS);
+      if (error) return rules;
+      const map = {};
+      (data || []).forEach((r) => { map[r.key] = r.value == null ? "" : String(r.value); });
+      rules = {
+        mode: P().normalizeMode(map[KEY_MODE]),
+        rate: P().normalizeRate(map[KEY_RATE]),
+        label: (map[KEY_LABEL] || "").trim(),
+        number: (map[KEY_NUMBER] || "").trim()
+      };
+    } catch (err) { /* labels fall back to "Tax" */ }
+    return rules;
+  }
+
+  /* Name for the tax line of a saved order: "HST 13%" when today's saved rate
+     reproduces that order's stored tax (to the cent), else just "HST". */
+  function taxNameFor(b, included) {
+    const label = (rules && rules.label) || "Tax";
+    if (rules && rules.rate > 0) {
+      const t = P().computeTotals({ lines: [{ line_total: b.subtotal }], deliveryFee: b.deliveryFee, taxMode: included ? "included" : "added", taxRate: rules.rate });
+      if (Math.abs(t.taxAmount - b.taxAmount) < 0.011) return P().taxLabelText(label, rules.rate);
+    }
+    return label;
+  }
+
+  /* The money lines of a saved order, in order: Subtotal, Delivery, Tax,
+     Adjustment, Total, Includes tax. [] for an order placed before the
+     checkout rules existed (or with no delivery fee and no tax), which keeps
+     showing just its Total as before. Each row: { label, value, cls }. */
+  function orderTotalsRows(order) {
+    if (!P()) return [];
+    const b = P().orderBreakdown(order);
+    if (!b.hasBreakdown || b.total === null) return [];
+    const money = (n) => (typeof formatOrderMoney === "function" ? formatOrderMoney(n) || "$0" : P().formatMoney(n));
+    const cents = P().toCents;
+    const gross = cents(b.subtotal) + cents(b.deliveryFee);
+    const included = b.taxAmount > 0 && gross === cents(b.total);
+    const rows = [{ label: "Subtotal", value: money(b.subtotal) }];
+    const area = String(order.delivery_area || "").trim();
+    if (b.deliveryFee > 0) rows.push({ label: area ? `Delivery to ${area}` : "Delivery", value: money(b.deliveryFee) });
+    else if (area) rows.push({ label: `Delivery to ${area}`, value: "Free" });
+    if (b.taxAmount > 0 && !included) rows.push({ label: taxNameFor(b, false), value: money(b.taxAmount) });
+    const expected = gross + (included ? 0 : cents(b.taxAmount));
+    if (cents(b.total) !== expected) {
+      const diff = (cents(b.total) - expected) / 100;
+      rows.push({ label: "Adjustment", value: (diff < 0 ? "-" : "") + money(Math.abs(diff)) });
+    }
+    rows.push({ label: "Total", value: money(b.total), cls: "is-total" });
+    if (included) rows.push({ label: `Includes ${taxNameFor(b, true)}`, value: money(b.taxAmount), cls: "is-muted" });
+    return rows;
+  }
+
+  /* One line for a compact list: "incl. delivery $15, HST $14.95". "" if none. */
+  function orderTotalsNote(order) {
+    if (!P()) return "";
+    const b = P().orderBreakdown(order);
+    if (!b.hasBreakdown || b.total === null) return "";
+    const money = (n) => (typeof formatOrderMoney === "function" ? formatOrderMoney(n) : P().formatMoney(n));
+    const parts = [];
+    if (b.deliveryFee > 0) parts.push(`delivery ${money(b.deliveryFee)}`);
+    if (b.taxAmount > 0) {
+      const included = P().toCents(b.subtotal) + P().toCents(b.deliveryFee) === P().toCents(b.total);
+      parts.push(`${taxNameFor(b, included).replace(/ [\d.]+%$/, "")} ${money(b.taxAmount)}`);
+    }
+    return parts.length ? `incl. ${parts.join(", ")}` : "";
+  }
+
   registerAdminDirtyCheck(isDirty);
-  (window.adminSessionHooks = window.adminSessionHooks || []).push(() => { build(); load(); });
+  (window.adminSessionHooks = window.adminSessionHooks || []).push(() => { loadRules(); build(); load(); });
   onAdminInit(() => { build(); });
 
-  window.AdminCheckoutRules = { refresh: load, _parseRate: parseRate };
+  window.AdminCheckoutRules = {
+    refresh: () => { loadRules(); return load(); },
+    orderTotalsRows, orderTotalsNote,
+    taxNumber: () => (rules && rules.number) || "",
+    _parseRate: parseRate
+  };
 })();

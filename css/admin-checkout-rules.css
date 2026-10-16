@@ -20,6 +20,7 @@
 }
 .checkout-rules-mode:hover { border-color: var(--a-border-strong); }
 .checkout-rules-mode:has(input:checked) { border-color: var(--a-accent); background: var(--a-accent-bg); }
+.checkout-rules-mode:has(input:checked) .checkout-rules-mode-body { color: var(--a-text); }
 .checkout-rules-mode:has(input:focus-visible) { outline: var(--a-ring-w) solid var(--a-focus); outline-offset: var(--a-ring-offset); }
 .checkout-rules-mode input { flex: none; margin-top: 2px; }
 .checkout-rules-mode-body { display: flex; flex-direction: column; gap: var(--a-space-1); font-size: var(--a-text-sm); color: var(--a-text-soft); }

@@ -97,6 +97,11 @@ function pfSectionsMarkup() {
             </div>
           </div>
           <p class="field-note" id="pfScheduleNote" aria-live="polite">Leave both blank to show it all the time (while "Show on site" is on).</p>
+          <div class="field pf-notice-row">
+            <label for="f-min-notice">Minimum notice (days)</label>
+            <input id="f-min-notice" type="number" min="0" max="365" step="1" inputmode="numeric" placeholder="Site default"/>
+            <p class="field-note" id="pfNoticeNote">Customers must order at least this many days before the event. Blank uses the site default (Settings, Orders). If the cart holds several products, the longest notice applies.</p>
+          </div>
         </div>
       </details>
       <details class="pf-section" id="pfTags">
@@ -293,9 +298,24 @@ function pfReadExtras(basePrice) {
   const tags = parseTagList(pfTagsText());
   if (tags.some((t) => t.length > 40)) errors.push("Keep each tag under 40 characters.");
 
+  // Minimum notice (supabase-migrations/70-checkout-rules.sql). Only sent
+  // when set, or when the products table is known to have the column, so a
+  // database without the migration never sees the key.
+  const noticeRaw = v("f-min-notice");
+  let minNotice = null;
+  if (noticeRaw !== "") {
+    minNotice = Number(noticeRaw);
+    if (!Number.isInteger(minNotice) || minNotice < 0 || minNotice > 365) {
+      errors.push("Minimum notice must be a whole number of days from 0 to 365, or blank to use the site default.");
+      minNotice = null;
+    }
+  }
+  const noticeValues = minNotice !== null || productNoticeAvailable === true ? { min_notice_days: minNotice } : {};
+
   return {
     errors,
     values: {
+      ...noticeValues,
       sku: v("f-sku") || null,
       sale_price: salePrice,
       stock,
@@ -320,7 +340,7 @@ function collectProductExtrasPayload(payload) {
 function productExtrasInUse(values) {
   return !!(values.sku || values.sale_price !== null && values.sale_price !== undefined ||
     values.stock !== null && values.stock !== undefined || (values.tags && values.tags.length) ||
-    values.featured || (values.variants && values.variants.length) || (values.addons && values.addons.length) ||
+    values.featured || values.min_notice_days || (values.variants && values.variants.length) || (values.addons && values.addons.length) ||
     values.available_from || values.available_until || values.seo_title || values.seo_description);
 }
 
@@ -330,7 +350,7 @@ function productExtrasFormState() {
   const v = (id) => pfEl(id).value;
   return {
     sale: v("f-sale-price"), sku: v("f-sku"), stock: v("f-stock"),
-    featured: pfEl("f-featured").checked, from: v("f-available-from"), until: v("f-available-until"),
+    featured: pfEl("f-featured").checked, from: v("f-available-from"), until: v("f-available-until"), notice: v("f-min-notice"),
     tags: v("f-tags"), tagInput: v("f-tag-input"), seoTitle: v("f-seo-title"), seoDescription: v("f-seo-description"),
     variants: pfVariantRows.map((r) => [r.name, r.price]), addons: pfAddonRows.map((r) => [r.name, r.price])
   };
@@ -346,6 +366,7 @@ function loadProductExtrasIntoForm(row) {
   pfEl("f-featured").checked = r.featured === true;
   set("f-available-from", pfToLocalInput(r.available_from));
   set("f-available-until", pfToLocalInput(r.available_until));
+  set("f-min-notice", r.min_notice_days);
   set("f-tags", parseTagList(r.tags).join(", "));
   set("f-tag-input", "");
   set("f-seo-title", r.seo_title);
@@ -356,7 +377,7 @@ function loadProductExtrasIntoForm(row) {
   pfRenderOptionRows("addon");
   // Open the sections that have something in them, so nothing set is hidden.
   pfEl("pfOptions").open = pfVariantRows.length + pfAddonRows.length > 0;
-  pfEl("pfVisibility").open = !!(r.featured || r.available_from || r.available_until || r.active === false);
+  pfEl("pfVisibility").open = !!(r.featured || r.available_from || r.available_until || r.active === false || r.min_notice_days);
   pfEl("pfTags").open = parseTagList(r.tags).length > 0;
   pfEl("pfSeo").open = !!(r.seo_title || r.seo_description);
   pfUpdateAll();
@@ -515,9 +536,15 @@ function pfUpdateSummaries() {
   if (state === "scheduled") vis.push(["scheduled", "Scheduled"]);
   if (state === "expired") vis.push(["expired", "Expired"]);
   if (pfEl("f-featured").checked) vis.push(["featured", "Featured"]);
-  pfEl("pfVisibilitySummary").innerHTML = vis.length
+  const noticeDays = pfEl("f-min-notice").value.trim();
+  pfEl("pfVisibilitySummary").innerHTML = (vis.length
     ? vis.map(([k, label]) => productBadgeHtml(k, label)).join("")
-    : "On site";
+    : "On site") + (noticeDays ? ` &middot; ${escapeHtml(noticeDays)}d notice` : "");
+  // Minimum notice needs the checkout-rules migration; say so instead of failing at save.
+  const noticeInput = pfEl("f-min-notice");
+  const noticeMissing = productNoticeAvailable === false;
+  noticeInput.disabled = noticeMissing;
+  if (noticeMissing) pfEl("pfNoticeNote").textContent = "Needs supabase-migrations/70-checkout-rules.sql. Run it once in your Supabase SQL Editor and this field works.";
 
   const tags = parseTagList(pfTagsText());
   pfEl("pfTagsSummary").textContent = tags.length ? `${tags.length} tag${tags.length === 1 ? "" : "s"}` : "None";
