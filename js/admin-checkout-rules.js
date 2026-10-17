@@ -283,7 +283,7 @@
 
   function build() {
     if (built || typeof window.addSettingsSection !== "function" || !P()) return;
-    const section = window.addSettingsSection(SECTION_ID, "Orders", null);
+    const section = window.addSettingsSection(SECTION_ID, "Orders", null, { group: "business" });
     if (!section) return;
     section.innerHTML = buildHtml();
     built = true;

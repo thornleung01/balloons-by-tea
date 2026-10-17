@@ -507,7 +507,7 @@
         .filter(([k]) => !hasValue(settings[k])).map(([, label]) => label);
       if (!missing.length) return;
       // All three missing means customers have no way to reach you.
-      items.push({ level: missing.length === 3 ? "danger" : "warn", text: `Contact info missing in Settings: ${missing.join(", ")}`, tab: "settings" });
+      items.push({ level: missing.length === 3 ? "danger" : "warn", text: `Contact info missing in Settings: ${missing.join(", ")}`, tab: "business" });
     })());
 
     await Promise.allSettled(checks);

@@ -167,6 +167,7 @@
       root = document.createElement("section");
       root.id = "notifyAdmin";
       root.className = "backup-section notify-section";
+      root.dataset.settingsGroup = "business";
       const backup = $("backupAdmin");
       if (backup && backup.parentNode === panel) panel.insertBefore(root, backup);
       else panel.appendChild(root);
@@ -569,12 +570,10 @@
   onAdminInit((c) => {
     client = c;
     ensureRendered();
-    const settingsBtn = $("tabSettingsBtn");
-    if (settingsBtn) {
-      settingsBtn.addEventListener("click", () => {
-        if (!statusLoadedOnce) { statusLoadedOnce = true; checkSetup(); }
-      });
-    }
+    // The Notifications page is on the Business view of Settings.
+    document.addEventListener("admin-tab-changed", (e) => {
+      if (e.detail.tab === "business" && !statusLoadedOnce) { statusLoadedOnce = true; checkSetup(); }
+    });
     const ordersBtn = $("tabOrdersBtn");
     if (ordersBtn) ordersBtn.addEventListener("click", clearUnseen);
     document.addEventListener("visibilitychange", () => { if (ordersTabVisible()) clearUnseen(); });

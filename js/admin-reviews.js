@@ -799,7 +799,7 @@
   }
 
   function openReviewSettings() {
-    if (typeof adminNavigate === "function") adminNavigate("settings");
+    if (typeof adminNavigate === "function") adminNavigate("business");
     if (typeof showSettingsSection === "function") showSettingsSection("reviews-settings", { scroll: false });
   }
 

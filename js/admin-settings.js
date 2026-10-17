@@ -611,7 +611,22 @@ function openSettingsHistory() {
   });
 }
 
-registerAdminTab("settings", { btnId: "tabSettingsBtn", panelId: "settingsPanel", onEnter: loadSettingsIntoForm });
+/* One panel, one form, one Save, three tabs: Pages and look (site), Business
+   and Account and backup. Each only picks which settings pages are listed
+   (js/admin-content-ui.js); the old key "settings" is an alias of business.
+   Moving between the three keeps the form (and any unsaved edits) as it is,
+   so the settings are only re-read when coming from another panel. */
+const SETTINGS_VIEW_TABS = { site: "website", business: "business", account: "account" };
+function enterSettingsView(group) {
+  return (params, ctx) => {
+    if (typeof setSettingsView === "function") setSettingsView(group);
+    if (ctx && ctx.from && SETTINGS_VIEW_TABS[ctx.from]) return; // already loaded
+    return loadSettingsIntoForm();
+  };
+}
+Object.keys(SETTINGS_VIEW_TABS).forEach((key) => {
+  registerAdminTab(key, { panelId: "settingsPanel", onEnter: enterSettingsView(SETTINGS_VIEW_TABS[key]) });
+});
 
 registerAdminDirtyCheck(settingsFormIsDirty);
 

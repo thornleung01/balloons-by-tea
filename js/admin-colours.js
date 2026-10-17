@@ -453,7 +453,7 @@
       </div>`;
     wire();
     render();
-    if (typeof window.addSettingsSection === "function") window.addSettingsSection("settings-colours", "Colours", root);
+    if (typeof window.addSettingsSection === "function") window.addSettingsSection("settings-colours", "Colours", root, { group: "business" });
     // Re-read when the page is shown again (e.g. after a Settings history restore).
     const section = document.getElementById("settings-colours");
     if (section && typeof MutationObserver === "function") {

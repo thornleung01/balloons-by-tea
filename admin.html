@@ -48,13 +48,12 @@
 
 <div class="admin-frame">
 
-<!-- Grouped tab navigation: built from the TABS registry by
-     renderAdminNav() in js/admin-core.js — add a tab with
-     registerAdminTab(), not by editing this markup. Desktop: left sidebar
-     with group headings. Phones: the current group's tabs as a chip row,
-     plus the group bar (#adminBottomBar) at the bottom. -->
-<nav class="admin-nav" id="adminNav" aria-label="Admin sections" hidden>
-  <div class="admin-tablist" id="adminTabList" role="tablist" aria-label="Admin sections" aria-orientation="vertical"></div>
+<!-- Navigation: built from the TABS registry by renderAdminNav() in
+     js/admin-core.js (docs/admin-navigation.md). Desktop: this sidebar lists
+     the five sections. Phones: the section bar (#adminBottomBar) at the
+     bottom. The current section's sub-tabs render in #adminSubnav. -->
+<nav class="admin-nav" id="adminNav" aria-label="Admin" hidden>
+  <div class="admin-tablist" id="adminTabList"></div>
 </nav>
 
 <main class="admin-main" id="adminMain" tabindex="-1">
@@ -148,6 +147,8 @@
 
   <!-- Dashboard -->
   <div id="dashboardView" hidden>
+    <!-- Sub-tabs of the current section (built by renderAdminNav(), hidden for one-tab sections) -->
+    <div class="admin-subnav" id="adminSubnav" hidden></div>
     <!-- Overview (default landing tab): rendered by js/admin-overview.js -->
     <section id="overviewPanel" class="overview" aria-label="Overview">
       <div class="overview-head">
@@ -625,8 +626,8 @@
            shown one at a time. See js/admin-content-ui.js. -->
       <div class="settings-head" data-settings-own>
         <div>
-          <h2>Site Settings</h2>
-          <p class="panel-subtitle">Text, contact details, colours and search listings for the public site. Changes go live when you save.</p>
+          <h2 id="settingsTitle">Business</h2>
+          <p class="panel-subtitle" id="settingsSubtitle">Contact details, orders, payments and colours. Changes go live when you save.</p>
         </div>
         <div class="settings-head-actions">
           <button type="button" class="btn btn-outline btn-sm" id="settingsHistoryBtn">History</button>
@@ -766,7 +767,7 @@
         </span>
       </div>
       <!-- Filled in by js/admin-backup.js -->
-      <section class="backup-section" id="backupAdmin" data-settings-title="Backup"></section>
+      <section class="backup-section" id="backupAdmin" data-settings-title="Backup" data-settings-group="account"></section>
     </div>
 
     <!-- Reviews: rendered by js/admin-reviews.js -->
@@ -779,8 +780,8 @@
 </main>
 </div>
 
-<!-- Phone group bar (see #adminNav above); built by renderAdminNav(). -->
-<nav class="admin-bottombar" id="adminBottomBar" aria-label="Admin section groups" hidden></nav>
+<!-- Phone section bar (see #adminNav above); built by renderAdminNav(). -->
+<nav class="admin-bottombar" id="adminBottomBar" aria-label="Admin sections" hidden></nav>
 
 <script src="js/products.js"></script>
 <script>window.COLLECTIONS = COLLECTIONS;</script>

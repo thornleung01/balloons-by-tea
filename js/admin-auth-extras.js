@@ -396,6 +396,7 @@
       section = document.createElement("section");
       section.id = id;
       section.className = className;
+      section.dataset.settingsGroup = "account"; // Security and Team: Settings > Account and backup
       if (spot.before && spot.before.parentNode === spot.panel) spot.panel.insertBefore(section, spot.before);
       else spot.panel.appendChild(section);
     }

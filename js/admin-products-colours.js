@@ -66,7 +66,7 @@
     $("pfColoursAll").addEventListener("click", () => { selected = palette().map((p) => p.name).concat(extras().map((x) => x.name)); render(); changed(); });
     $("pfColoursNone").addEventListener("click", () => { selected = []; render(); changed(); });
     $("pfColoursGoPalette").addEventListener("click", () => {
-      if (typeof adminNavigate === "function") adminNavigate("settings");
+      if (typeof adminNavigate === "function") adminNavigate("business");
       if (typeof showSettingsSection === "function") setTimeout(() => showSettingsSection("settings-colours"), 60);
     });
     els.grid.addEventListener("change", (e) => {

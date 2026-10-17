@@ -123,14 +123,14 @@
   onAdminInit(() => {
     if (typeof window.addSettingsSection !== "function") return;
     const card = build();
-    window.addSettingsSection(SECTION_ID, "Reviews", card);
+    window.addSettingsSection(SECTION_ID, "Reviews", card, { group: "business" });
     wired = true;
     $("rsForm").addEventListener("submit", save);
     // site_settings is publicly readable, so this can load straight away;
     // a failed first try is retried when the Settings tab is opened.
     load();
     document.addEventListener("click", (e) => {
-      if (baseline === null && e.target.closest('[data-tab="settings"], [data-settings-page]')) load();
+      if (baseline === null && e.target.closest('[data-tab="business"], [data-settings-page]')) load();
     });
   });
 })();

@@ -7,22 +7,62 @@
      - Preview button (unsaved settings applied on the public site)
 
    For other admin scripts:
-     window.addSettingsSection(id, title, element[, { show }]) -> section
-         adds a page to the Settings tab (inserted before #backupAdmin) with
-         its own sub-nav entry and returns the wrapping <section>.
+     window.addSettingsSection(id, title, element[, { show, group }]) -> section
+         adds a page to the Settings panel (inserted before #backupAdmin) with
+         its own sub-nav entry and returns the wrapping <section>. `group` is
+         "website" (Pages and look tab), "business" (default) or "account"
+         (Account and backup tab).
      window.showSettingsSection(id)
          jumps to a page: a form section name ("hero", "contact", "social",
-         "about", "theme", "seo") or the id of an added section.
+         "about", "theme", "seo") or the id of an added section. Opens the
+         view (admin tab) the page belongs to when that isn't the current one.
+     window.setSettingsView(group)
+         shows one view of the panel ("website"/"site", "business",
+         "account"); called by those three tabs' onEnter in admin-settings.js.
    Cards appended straight into #settingsPanel (e.g. before #backupAdmin)
-   are picked up automatically too: they become a "More" page titled from
-   their data-settings-title, or else their first h2/h3. */
+   are picked up automatically too: they become a page titled from their
+   data-settings-title, or else their first h2/h3, in the group named by
+   their data-settings-group (default "business"). */
 
 /* ===== Sub-nav / pages ===== */
 
-const SETTINGS_PAGE_STORAGE_KEY = "admin-settings-page";
+/* The Settings panel (#settingsPanel) is ONE form and ONE save, shown through
+   three admin tabs ("views"): site (group "website"), business and account.
+   Every page carries a group; only the pages of the current view are listed
+   in the sub-nav, and the first of them is selected when the view changes. */
+const SETTINGS_VIEWS = {
+  website: {
+    tab: "site", title: "Pages and look",
+    subtitle: "Hero, About page, social links, theme colours and search listings for the public site. Changes go live when you save."
+  },
+  business: {
+    tab: "business", title: "Business",
+    subtitle: "Contact details, order rules, payments, balloon colours, reviews and notifications. Changes go live when you save."
+  },
+  account: {
+    tab: "account", title: "Account and backup",
+    subtitle: "Sign-in security, who can use the admin, and a backup of your data."
+  }
+};
+/* Group of the built-in form fieldsets (data-settings-group on the element wins). */
+const SETTINGS_FORM_GROUPS = { hero: "website", about: "website", social: "website", theme: "website", seo: "website", contact: "business" };
+/* Sub-nav order inside a view; pages not listed come after, in page order. */
+const SETTINGS_PAGE_ORDER = [
+  "hero", "about", "social", "theme", "seo",
+  "contact", "checkoutRulesAdmin", "paymentsAdmin", "settings-colours", "reviews-settings", "notifyAdmin",
+  "securityCard", "teamCard", "backupAdmin"
+];
+
+let settingsView = "business";
 let settingsActivePage = null;
 
 function settingsPanelEl() { return document.getElementById("settingsPanel"); }
+
+/* "site" is the tab key of the "website" group; anything unknown is "business". */
+function normalizeSettingsGroup(group) {
+  const g = group === "site" ? "website" : group;
+  return SETTINGS_VIEWS[g] ? g : "business";
+}
 
 /* Every page: the form's fieldsets, then any other card in the panel. */
 function collectSettingsPages() {
@@ -32,7 +72,8 @@ function collectSettingsPages() {
   const pages = [];
   form.querySelectorAll(":scope > fieldset[data-settings-section]").forEach((fs) => {
     fs.id = fs.id || `settings-sec-${fs.dataset.settingsSection}`;
-    pages.push({ id: fs.dataset.settingsSection, el: fs, title: fs.dataset.settingsTitle || fs.querySelector("legend").textContent, inForm: true });
+    const id = fs.dataset.settingsSection;
+    pages.push({ id, el: fs, title: fs.dataset.settingsTitle || fs.querySelector("legend").textContent, inForm: true, group: normalizeSettingsGroup(fs.dataset.settingsGroup || SETTINGS_FORM_GROUPS[id]) });
   });
   let n = 0;
   Array.from(panel.children).forEach((el) => {
@@ -40,53 +81,89 @@ function collectSettingsPages() {
     if (!el.id) el.id = `settings-extra-${++n}`;
     const heading = el.querySelector("h2, h3, legend");
     const title = el.dataset.settingsTitle || (heading && heading.textContent.trim()) || "More";
-    pages.push({ id: el.id, el, title: title.length > 28 ? title.slice(0, 27) + "…" : title, inForm: false });
+    pages.push({ id: el.id, el, title: title.length > 28 ? title.slice(0, 27) + "…" : title, inForm: false, group: normalizeSettingsGroup(el.dataset.settingsGroup) });
   });
-  return pages;
+  const rank = (p) => { const i = SETTINGS_PAGE_ORDER.indexOf(p.id); return i === -1 ? SETTINGS_PAGE_ORDER.length : i; };
+  return pages.map((p, i) => ({ p, i })).sort((a, b) => (rank(a.p) - rank(b.p)) || (a.i - b.i)).map((x) => x.p);
+}
+
+/* The pages shown by the current view. */
+function visibleSettingsPages(pages) {
+  return (pages || collectSettingsPages()).filter((p) => p.group === settingsView);
+}
+
+/* Page title + intro follow the view (the panel is shared by three tabs). */
+function applySettingsViewChrome() {
+  const v = SETTINGS_VIEWS[settingsView];
+  const title = document.getElementById("settingsTitle");
+  const sub = document.getElementById("settingsSubtitle");
+  if (title) title.textContent = v.title;
+  if (sub) sub.textContent = v.subtitle;
+  const nav = document.getElementById("settingsSubnav");
+  if (nav) nav.setAttribute("aria-label", `${v.title} pages`);
+  const panel = settingsPanelEl();
+  if (panel) panel.dataset.settingsView = settingsView;
 }
 
 function renderSettingsSubnav() {
   const nav = document.getElementById("settingsSubnav");
   if (!nav) return;
-  const pages = collectSettingsPages();
-  const formPages = pages.filter((p) => p.inForm);
-  const extraPages = pages.filter((p) => !p.inForm);
+  const pages = visibleSettingsPages();
   const btn = (p) => `<button type="button" class="settings-subnav-item" data-settings-page="${escapeHtml(p.id)}" aria-controls="${escapeHtml(p.el.id)}"><span class="settings-subnav-label">${escapeHtml(p.title)}</span><span class="settings-subnav-dot" aria-hidden="true"></span></button>`;
-  nav.innerHTML = `
-    <div class="settings-subnav-group">${formPages.map(btn).join("")}</div>
-    ${extraPages.length ? `<p class="settings-subnav-heading">More</p><div class="settings-subnav-group">${extraPages.map(btn).join("")}</div>` : ""}
-  `;
+  nav.innerHTML = `<div class="settings-subnav-group">${pages.map(btn).join("")}</div>`;
+  nav.hidden = pages.length < 2;
   if (!settingsActivePage || !pages.some((p) => p.id === settingsActivePage)) {
-    let remembered = null;
-    try { remembered = localStorage.getItem(SETTINGS_PAGE_STORAGE_KEY); } catch (e) { /* storage unavailable */ }
-    settingsActivePage = pages.some((p) => p.id === remembered) ? remembered : (pages[0] && pages[0].id);
+    settingsActivePage = pages[0] ? pages[0].id : null;
   }
-  applySettingsPageVisibility(pages);
+  applySettingsViewChrome();
+  applySettingsPageVisibility();
   updateSettingsSectionDots();
 }
 
-function applySettingsPageVisibility(pages) {
-  pages = pages || collectSettingsPages();
+function applySettingsPageVisibility(allPages) {
+  allPages = allPages || collectSettingsPages();
   const form = document.getElementById("settingsForm");
-  const active = pages.find((p) => p.id === settingsActivePage) || pages[0];
-  if (!active) return;
-  pages.forEach((p) => p.el.classList.toggle("is-settings-hidden", p !== active));
-  if (form) form.classList.toggle("is-settings-hidden", !active.inForm);
+  const visible = visibleSettingsPages(allPages);
+  const active = visible.find((p) => p.id === settingsActivePage) || visible[0];
+  allPages.forEach((p) => p.el.classList.toggle("is-settings-hidden", p !== active));
+  if (form) form.classList.toggle("is-settings-hidden", !active || !active.inForm);
   document.querySelectorAll("#settingsSubnav [data-settings-page]").forEach((b) => {
-    const on = b.dataset.settingsPage === active.id;
+    const on = !!active && b.dataset.settingsPage === active.id;
     b.classList.toggle("active", on);
     if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
   });
   const panel = settingsPanelEl();
-  if (panel) panel.dataset.activeSettingsPage = active.id;
+  if (panel) {
+    if (active) panel.dataset.activeSettingsPage = active.id; else delete panel.dataset.activeSettingsPage;
+  }
 }
 
+/* Switches the Settings panel to one of its three views ("website" or its
+   tab key "site", "business", "account") and selects that view's first page,
+   or `opts.page`. Called by the site / business / account tabs' onEnter. The
+   form itself is untouched, so unsaved edits survive moving between views. */
+function setSettingsView(group, opts) {
+  const g = normalizeSettingsGroup(group);
+  const changed = g !== settingsView;
+  settingsView = g;
+  if (opts && opts.page && collectSettingsPages().some((p) => p.id === opts.page && p.group === g)) settingsActivePage = opts.page;
+  else if (changed) settingsActivePage = null;
+  renderSettingsSubnav();
+  return g;
+}
+
+/* Jumps to a page by id ("hero", "contact", "social", "about", "theme",
+   "seo", or the id of an added section). If the page belongs to another
+   view, that view's tab is opened first. */
 function showSettingsSection(id, { scroll = true } = {}) {
   const pages = collectSettingsPages();
-  if (!pages.some((p) => p.id === id)) return false;
+  const page = pages.find((p) => p.id === id);
+  if (!page) return false;
+  settingsView = page.group;
   settingsActivePage = id;
-  try { localStorage.setItem(SETTINGS_PAGE_STORAGE_KEY, id); } catch (e) { /* per-browser convenience only */ }
-  applySettingsPageVisibility(pages);
+  const tabKey = SETTINGS_VIEWS[page.group].tab;
+  if (typeof currentAdminTab !== "undefined" && currentAdminTab !== tabKey && typeof adminNavigate === "function") adminNavigate(tabKey);
+  renderSettingsSubnav();
   const activeBtn = document.querySelector(`#settingsSubnav [data-settings-page="${CSS.escape(id)}"]`);
   if (activeBtn && activeBtn.scrollIntoView && window.matchMedia("(max-width: 860px)").matches) {
     activeBtn.scrollIntoView({ block: "nearest", inline: "center" });
@@ -109,6 +186,7 @@ function showSettingsSectionFor(el) {
 function addSettingsSection(id, title, element, options) {
   const panel = settingsPanelEl();
   if (!panel) return null;
+  const opts = options || {};
   let section = id ? document.getElementById(id) : null;
   if (!section) {
     section = document.createElement("section");
@@ -116,6 +194,7 @@ function addSettingsSection(id, title, element, options) {
     if (id) section.id = id;
   }
   section.dataset.settingsTitle = title || section.dataset.settingsTitle || "More";
+  section.dataset.settingsGroup = normalizeSettingsGroup(opts.group || section.dataset.settingsGroup);
   if (element && element !== section && element.parentNode !== section) section.appendChild(element);
   const backup = document.getElementById("backupAdmin");
   if (section.parentNode !== panel) {
@@ -123,7 +202,7 @@ function addSettingsSection(id, title, element, options) {
     else panel.appendChild(section);
   }
   renderSettingsSubnav();
-  if (options && options.show) showSettingsSection(section.id);
+  if (opts.show) showSettingsSection(section.id);
   return section;
 }
 
@@ -380,6 +459,7 @@ onAdminInit(() => {
 
   window.addSettingsSection = addSettingsSection;
   window.showSettingsSection = showSettingsSection;
+  window.setSettingsView = setSettingsView;
 
   renderSettingsSubnav();
   document.getElementById("settingsSubnav").addEventListener("click", (e) => {

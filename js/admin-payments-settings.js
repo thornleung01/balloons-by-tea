@@ -183,12 +183,13 @@
     root.className = "pay-settings";
     build(root);
     if (typeof window.addSettingsSection === "function") {
-      window.addSettingsSection("paymentsAdmin", "Payments", root);
+      window.addSettingsSection("paymentsAdmin", "Payments", root, { group: "business" });
     } else {
       const section = document.createElement("section");
       section.id = "paymentsAdmin";
       section.className = "settings-extra";
       section.dataset.settingsTitle = "Payments";
+      section.dataset.settingsGroup = "business";
       section.appendChild(root);
       const backup = $("backupAdmin");
       if (backup && backup.parentNode === panel) panel.insertBefore(section, backup);
