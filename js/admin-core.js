@@ -24,10 +24,10 @@
     js/admin-overview.js     Overview (default landing) tab
 
   How a feature file hooks in:
-    registerAdminTab(key, { btnId, panelId, onEnter, label, group, icon,
-        order, badgeId })                              — adds a tab; the
-        grouped nav is built from the registry (see "Tab registry" below
-        and docs/admin-dashboard.md)
+    registerAdminTab(key, { btnId, panelId, onEnter, section, subLabel,
+        subOrder, badgeId, ... })                      — adds a tab (a sub-tab
+        of one of the five sections); the nav is built from the registry
+        (see "Tab registry" below and docs/admin-navigation.md)
     adminNavigate(tab, params) / switchTab(tab, params) — deep link;
         params reach the tab's onEnter(params) and the URL hash
     registerAdminTabParamHandler(key, fn(params))      — prepare a tab for
@@ -43,53 +43,81 @@
 /* ===== Registries (tabs, init hooks, unsaved-changes checks) ===== */
 
 /* ===== Tab registry + navigation shell =====
-   key -> { btnId, panelId, onEnter, label, group, icon, order, badgeId }.
-   Each feature file adds its own tab with registerAdminTab(); the nav
-   (desktop sidebar / mobile group bar + chips, see css/admin-shell.css) is
-   BUILT FROM THIS REGISTRY by renderAdminNav(), so a new tab only needs
-   registerAdminTab() + its panel element — no nav markup to edit.
+   Five SECTIONS (Home, Orders, Products, Website, Settings), each with
+   SUB-TABS. A "tab" is still one panel with a key (#orders, #trash ...):
+   every tab belongs to a section and shows up as a sub-tab button under it.
+   The nav is BUILT FROM THIS REGISTRY by renderAdminNav(): the desktop
+   sidebar and the phone bottom bar list only the sections; the sub-tabs
+   render in #adminSubnav at the top of the content (hidden when a section
+   has fewer than two visible sub-tabs). See docs/admin-navigation.md.
+
+   key -> { btnId, panelId, onEnter, section, subLabel, subOrder, label, icon,
+            badgeId, rollup, ownerOnly }.
 
    Options (all optional except panelId):
-     btnId    id for the tab button. Reused if an element with that id is
-              already in the page (it is moved into the nav), otherwise
-              created. Default `tab<Key>Btn`.
-     panelId  id of the panel element (role=tabpanel is added to it).
-     onEnter  (params) => void, run every time the tab is shown. `params`
-              is the object passed to switchTab/adminNavigate, or parsed
-              from the URL hash (#orders?status=new), or undefined.
-     label    button text. Default: ADMIN_TAB_DEFAULTS, else the existing
-              button's text, else the key capitalised.
-     group    "overview" | "sales" | "catalog" | "site" | any new key (a
-              new group is appended to the nav). Unknown tabs go to "site".
-     icon     a key of ADMIN_ICONS (default "dot").
-     order    sort position inside the group (lower first).
-     badgeId  id of a count badge <span> in the button — set it with
-              setTabBadge(key, n) (or write to the element directly, as
-              js/admin-orders.js does with #ordersBadge); group totals in
-              the mobile bar follow automatically. */
+     btnId     id for the sub-tab button. Reused if an element with that id is
+               already in the page, otherwise created. Default `tab<Key>Btn`.
+     panelId   id of the panel element (role=tabpanel is added to it). Several
+               tabs may share one panel (site / business / account all show
+               #settingsPanel).
+     onEnter   (params, { from }) => void, run every time the tab is shown.
+               `params` is the object passed to switchTab/adminNavigate, or
+               parsed from the URL hash (#orders?status=new), or undefined.
+               `from` is the previous tab key (or null).
+     section   "home" | "orders" | "products" | "website" | "settings".
+               Tabs without a section (and with no known legacy `group`) go
+               into Settings so a forgotten tab still shows up.
+     subLabel  short text of the sub-tab button. Falls back to `label`, then
+               the key capitalised.
+     subOrder  sort position inside the section (lower first).
+     label     legacy / long name (kept as a fallback for subLabel).
+     group     legacy: only honoured when it names a section.
+     icon      a key of ADMIN_ICONS (kept for future use; sections own the icons).
+     order     legacy alias of subOrder.
+     badgeId   id of a count badge <span> in the sub-tab button. Set it with
+               setTabBadge(key, n) (or write to the element directly, as
+               js/admin-orders.js does with #ordersBadge). The counts add up
+               onto the section's sidebar / bottom bar badge automatically.
+     rollup    false = the badge shows on the sub-tab only, not on the section
+               (Deleted items use this).
+     ownerOnly true = hidden from staff logins (body.role-staff). Default:
+               true for the Website and Settings sections, false elsewhere. */
 const TABS = {};
 
-const ADMIN_NAV_GROUPS = [
-  { key: "overview", label: "Overview", icon: "home" },
-  { key: "sales", label: "Sales", icon: "receipt" },
-  { key: "catalog", label: "Catalog", icon: "tag" },
-  { key: "site", label: "Site", icon: "globe" }
+/* The five sections, in one place. */
+const ADMIN_SECTIONS = [
+  { id: "home", label: "Home", icon: "home", order: 0 },
+  { id: "orders", label: "Orders", icon: "receipt", order: 10 },
+  { id: "products", label: "Products", icon: "box", order: 20 },
+  { id: "website", label: "Website", icon: "globe", order: 30 },
+  { id: "settings", label: "Settings", icon: "gear", order: 40 }
 ];
 
-/* Labels/groups for the tabs registered by files that predate the grouped
-   nav (their registerAdminTab calls only pass btnId/panelId/onEnter). */
+/* Old keys that still work (hash links, adminNavigate callers). */
+const ADMIN_TAB_ALIASES = { settings: "business" };
+
+/* Section / label / order for the tabs registered by files that predate the
+   sections (their registerAdminTab calls only pass btnId/panelId/onEnter).
+   For a known key this table wins, so the labels and places stay in one
+   spot; an unknown key uses what its registerAdminTab call passes. */
 const ADMIN_TAB_DEFAULTS = {
-  overview:    { label: "Overview",    group: "overview", icon: "home",    order: 0 },
-  orders:      { label: "Orders",      group: "sales",    icon: "receipt", order: 10, badgeId: "ordersBadge" },
-  analytics:   { label: "Analytics",   group: "sales",    icon: "chart",   order: 20 },
-  delivery:    { label: "Delivery",    group: "sales",    icon: "truck",   order: 30 },
-  products:    { label: "Products",    group: "catalog",  icon: "box",     order: 10 },
-  collections: { label: "Collections", group: "catalog",  icon: "folder",  order: 20 },
-  library:     { label: "Library",     group: "catalog",  icon: "image",   order: 30 },
-  gallery:     { label: "Gallery",     group: "site",     icon: "camera",  order: 10 },
-  nav:         { label: "Nav",         group: "site",     icon: "list",    order: 20 },
-  faq:         { label: "FAQ",         group: "site",     icon: "help",    order: 30 },
-  settings:    { label: "Settings",    group: "site",     icon: "gear",    order: 40 }
+  overview:    { section: "home",     subLabel: "Overview",       subOrder: 0, icon: "home" },
+  analytics:   { section: "home",     subLabel: "Reports",        subOrder: 10, icon: "chart", ownerOnly: true },
+  orders:      { section: "orders",   subLabel: "Orders",         subOrder: 0, icon: "receipt", badgeId: "ordersBadge" },
+  customers:   { section: "orders",   subLabel: "Customers",      subOrder: 10, icon: "users" },
+  products:    { section: "products", subLabel: "Items",          subOrder: 0, icon: "box" },
+  collections: { section: "products", subLabel: "Categories",     subOrder: 10, icon: "folder", ownerOnly: true },
+  library:     { section: "products", subLabel: "Photos",         subOrder: 20, icon: "image", ownerOnly: true },
+  trash:       { section: "products", subLabel: "Deleted",        subOrder: 30, icon: "trash", ownerOnly: true, rollup: false },
+  site:        { section: "website",  subLabel: "Pages and look", subOrder: 0, icon: "globe" },
+  gallery:     { section: "website",  subLabel: "Gallery",        subOrder: 10, icon: "camera" },
+  reviews:     { section: "website",  subLabel: "Reviews",        subOrder: 20, icon: "star" },
+  faq:         { section: "website",  subLabel: "FAQ",            subOrder: 30, icon: "help" },
+  nav:         { section: "website",  subLabel: "Menu",           subOrder: 40, icon: "list" },
+  business:    { section: "settings", subLabel: "Business",       subOrder: 0, icon: "gear" },
+  delivery:    { section: "settings", subLabel: "Delivery",       subOrder: 10, icon: "truck" },
+  account:     { section: "settings", subLabel: "Account and backup", subOrder: 20, icon: "gear" },
+  activity:    { section: "settings", subLabel: "Activity",       subOrder: 30, icon: "clock" }
 };
 
 /* 24x24 stroke icons (currentColor). Feature files may add their own:
@@ -119,24 +147,30 @@ function adminIconSvg(name, size) {
 let adminTabRegisterCount = 0;
 let adminNavBuilt = false;
 let currentAdminTab = null;
-const adminLastTabInGroup = {};
+const adminLastTabInSection = {};
 const adminTabParamHandlers = {};
 let adminLastRoutedHash = null;
 
 function registerAdminTab(key, opts) {
-  if (TABS[key]) throw new Error(`Admin tab "${key}" is registered twice`);
+  if (TABS[key] || ADMIN_TAB_ALIASES[key]) throw new Error(`Admin tab "${key}" is registered twice`);
   const o = opts || {};
   const d = ADMIN_TAB_DEFAULTS[key] || {};
-  const pick = (name, fallback) => (o[name] != null ? o[name] : d[name] != null ? d[name] : fallback);
+  const known = (id) => ADMIN_SECTIONS.some((s) => s.id === id);
+  const section = known(d.section) ? d.section : known(o.section) ? o.section : known(o.group) ? o.group : "settings";
+  const label = o.label != null ? o.label : null;
   TABS[key] = {
     btnId: o.btnId || `tab${key.charAt(0).toUpperCase()}${key.slice(1)}Btn`,
     panelId: o.panelId,
     onEnter: o.onEnter,
-    label: pick("label", null),
-    group: pick("group", "site"),
-    icon: pick("icon", "dot"),
-    order: pick("order", 100 + adminTabRegisterCount),
-    badgeId: pick("badgeId", null),
+    section,
+    group: section, // legacy name
+    subLabel: d.subLabel || o.subLabel || label || (key.charAt(0).toUpperCase() + key.slice(1)),
+    subOrder: d.subOrder != null ? d.subOrder : o.subOrder != null ? o.subOrder : o.order != null ? o.order : 100 + adminTabRegisterCount,
+    label,
+    icon: d.icon || o.icon || "dot",
+    badgeId: d.badgeId || (o.badgeId != null ? o.badgeId : null),
+    rollup: d.rollup != null ? !!d.rollup : o.rollup != null ? !!o.rollup : true,
+    ownerOnly: d.ownerOnly != null ? !!d.ownerOnly : o.ownerOnly != null ? !!o.ownerOnly : (section === "website" || section === "settings"),
     seq: adminTabRegisterCount++
   };
   if (adminNavBuilt) renderAdminNav();
@@ -147,74 +181,79 @@ function registerAdminTab(key, opts) {
    Overview sets the Orders status filter). fn(params) runs only when
    params is a non-empty object. */
 function registerAdminTabParamHandler(key, fn) {
-  (adminTabParamHandlers[key] || (adminTabParamHandlers[key] = [])).push(fn);
+  const k = ADMIN_TAB_ALIASES[key] && !TABS[key] ? ADMIN_TAB_ALIASES[key] : key;
+  (adminTabParamHandlers[k] || (adminTabParamHandlers[k] = [])).push(fn);
+}
+
+/* "settings" -> "business"; a registered key stays itself; unknown -> null. */
+function adminResolveTab(key) {
+  if (TABS[key]) return key;
+  const a = ADMIN_TAB_ALIASES[key];
+  return a && TABS[a] ? a : null;
+}
+
+function adminIsStaff() {
+  return !!document.body && document.body.classList.contains("role-staff");
+}
+
+function adminTabAllowed(key) {
+  const t = TABS[key];
+  return !!t && !(t.ownerOnly && adminIsStaff());
 }
 
 function adminDefaultTab() {
-  if (TABS.overview) return "overview";
-  return adminSortedTabKeys()[0] || null;
+  if (TABS.overview && adminTabAllowed("overview")) return "overview";
+  return adminSortedTabKeys().find(adminTabAllowed) || null;
 }
 
-function adminGroupList() {
-  const groups = ADMIN_NAV_GROUPS.slice();
-  Object.keys(TABS).forEach((key) => {
-    const g = TABS[key].group;
-    if (!groups.some((x) => x.key === g)) groups.push({ key: g, label: g.charAt(0).toUpperCase() + g.slice(1), icon: "dot" });
-  });
-  return groups.filter((g) => Object.keys(TABS).some((k) => TABS[k].group === g.key));
+/* Sections that have at least one registered tab, in order. */
+function adminSectionList() {
+  return ADMIN_SECTIONS
+    .filter((s) => Object.keys(TABS).some((k) => TABS[k].section === s.id))
+    .sort((a, b) => a.order - b.order);
 }
 
-function adminTabsInGroup(groupKey) {
+function adminTabsInSection(sectionId) {
   return Object.keys(TABS)
-    .filter((k) => TABS[k].group === groupKey)
-    .sort((a, b) => (TABS[a].order - TABS[b].order) || (TABS[a].seq - TABS[b].seq));
+    .filter((k) => TABS[k].section === sectionId)
+    .sort((a, b) => (TABS[a].subOrder - TABS[b].subOrder) || (TABS[a].seq - TABS[b].seq));
 }
 
 function adminSortedTabKeys() {
-  return adminGroupList().flatMap((g) => adminTabsInGroup(g.key));
+  return adminSectionList().flatMap((s) => adminTabsInSection(s.id));
 }
 
-/* Builds (or rebuilds, idempotently) the tab buttons inside #adminTabList
-   and the group buttons inside #adminBottomBar from TABS. */
+/* Builds (or rebuilds, idempotently) the section buttons in #adminTabList
+   and #adminBottomBar and the sub-tab buttons in #adminSubnav from TABS. */
 function renderAdminNav() {
   const list = document.getElementById("adminTabList");
   if (!list) return;
   adminNavBuilt = true;
-  const groups = adminGroupList();
+  const sections = adminSectionList();
+  const sectionBtn = (cls, s, iconSize) => `
+      <button type="button" class="${cls}" data-section="${escapeHtml(s.id)}">
+        <span class="admin-section-icon">${adminIconSvg(s.icon, iconSize)}<span class="a-badge a-badge--count admin-tab-badge admin-section-badge" hidden></span></span>
+        <span class="admin-section-label">${escapeHtml(s.label)}</span>
+      </button>`;
+
+  list.innerHTML = sections.map((s) => sectionBtn("admin-section-btn", s, 20)).join("");
   const bottom = document.getElementById("adminBottomBar");
-
-  const frag = document.createDocumentFragment();
-  groups.forEach((g) => {
-    const wrap = document.createElement("div");
-    wrap.className = "admin-nav-group";
-    wrap.dataset.group = g.key;
-    wrap.setAttribute("role", "presentation");
-    const tabs = adminTabsInGroup(g.key);
-    if (tabs.length === 1) wrap.classList.add("is-single");
-    const heading = document.createElement("div");
-    heading.className = "admin-nav-heading";
-    heading.setAttribute("aria-hidden", "true");
-    heading.textContent = g.label;
-    wrap.appendChild(heading);
-    tabs.forEach((key) => wrap.appendChild(adminTabButton(key)));
-    frag.appendChild(wrap);
+  if (bottom) bottom.innerHTML = sections.map((s) => sectionBtn("admin-bottom-btn", s, 22)).join("");
+  document.querySelectorAll("#adminTabList .admin-section-btn, #adminBottomBar .admin-bottom-btn").forEach((btn) => {
+    btn.addEventListener("click", () => adminOpenSection(btn.dataset.section));
   });
-  list.innerHTML = "";
-  list.appendChild(frag);
 
-  if (bottom) {
-    bottom.innerHTML = groups.map((g) => `
-      <button type="button" class="admin-bottom-btn" data-group="${escapeHtml(g.key)}">
-        <span class="admin-bottom-icon">${adminIconSvg(g.icon, 22)}<span class="a-badge a-badge--count admin-tab-badge admin-group-badge" hidden></span></span>
-        <span class="admin-bottom-label">${escapeHtml(g.label)}</span>
-      </button>`).join("");
-    bottom.querySelectorAll(".admin-bottom-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const g = btn.dataset.group;
-        const keys = adminTabsInGroup(g);
-        const target = keys.includes(adminLastTabInGroup[g]) ? adminLastTabInGroup[g] : keys[0];
-        if (target && target !== currentAdminTab) switchTab(target);
-      });
+  const sub = document.getElementById("adminSubnav");
+  if (sub) {
+    sub.textContent = "";
+    sections.forEach((s) => {
+      const tl = document.createElement("div");
+      tl.className = "admin-subnav-list";
+      tl.setAttribute("role", "tablist");
+      tl.setAttribute("aria-label", `${s.label} sections`);
+      tl.dataset.section = s.id;
+      adminTabsInSection(s.id).forEach((key) => tl.appendChild(adminTabButton(key)));
+      sub.appendChild(tl);
     });
   }
 
@@ -222,13 +261,14 @@ function renderAdminNav() {
     const panel = document.getElementById(TABS[key].panelId);
     if (!panel) return;
     panel.setAttribute("role", "tabpanel");
-    panel.setAttribute("aria-labelledby", TABS[key].btnId);
+    if (!panel.hasAttribute("aria-labelledby")) panel.setAttribute("aria-labelledby", TABS[key].btnId);
     if (!panel.hasAttribute("tabindex")) panel.setAttribute("tabindex", "-1");
   });
   adminSyncNavState();
-  adminSyncGroupBadges();
+  adminSyncSectionBadges();
 }
 
+/* The sub-tab button for a tab (created once, then reused and re-parented). */
 function adminTabButton(key) {
   const t = TABS[key];
   let btn = document.getElementById(t.btnId);
@@ -236,16 +276,14 @@ function adminTabButton(key) {
     btn = document.createElement("button");
     btn.type = "button";
     btn.id = t.btnId;
-    const label = t.label || key.charAt(0).toUpperCase() + key.slice(1);
     const hasBadgeEl = t.badgeId && document.getElementById(t.badgeId);
-    btn.innerHTML = `${adminIconSvg(t.icon)}<span class="admin-tab-label">${escapeHtml(label)}</span>${t.badgeId && !hasBadgeEl ? `<span class="a-badge a-badge--count admin-tab-badge" id="${escapeHtml(t.badgeId)}" hidden>0</span>` : ""}`;
-  } else if (!t.label) {
-    t.label = btn.textContent.trim();
+    btn.innerHTML = `<span class="admin-tab-label">${escapeHtml(t.subLabel)}</span>${t.badgeId && !hasBadgeEl ? `<span class="a-badge a-badge--count admin-tab-badge" id="${escapeHtml(t.badgeId)}" hidden>0</span>` : ""}`;
   }
-  btn.classList.add("admin-tab");
+  btn.classList.add("admin-tab", "admin-subtab");
   btn.dataset.tab = key;
   btn.setAttribute("role", "tab");
   if (t.panelId) btn.setAttribute("aria-controls", t.panelId);
+  if (t.ownerOnly) btn.setAttribute("data-owner-only", "");
   if (!btn.dataset.navWired) {
     btn.dataset.navWired = "1";
     btn.addEventListener("click", () => switchTab(key));
@@ -254,37 +292,46 @@ function adminTabButton(key) {
   return btn;
 }
 
-/* Group badge in the mobile bar = sum of its tabs' visible badges. Badges
-   are watched rather than routed through an API so files that write to
-   their badge element directly (js/admin-orders.js) keep working. */
+/* Section badge = sum of its sub-tabs' visible badges (sub-tabs with
+   rollup:false and sub-tabs hidden from staff don't count). Badges are
+   watched rather than routed through an API so files that write to their
+   badge element directly (js/admin-orders.js) keep working. */
 const adminObservedBadges = new Set();
 let adminBadgeObserver = null;
 function adminObserveBadge(id) {
   const el = document.getElementById(id);
   if (!el || adminObservedBadges.has(el) || typeof MutationObserver !== "function") return;
-  if (!adminBadgeObserver) adminBadgeObserver = new MutationObserver(adminSyncGroupBadges);
+  if (!adminBadgeObserver) adminBadgeObserver = new MutationObserver(adminSyncSectionBadges);
   adminObservedBadges.add(el);
   adminBadgeObserver.observe(el, { attributes: true, attributeFilter: ["hidden"], childList: true, characterData: true, subtree: true });
 }
 
-function adminSyncGroupBadges() {
-  document.querySelectorAll("#adminBottomBar .admin-bottom-btn").forEach((btn) => {
-    const total = adminTabsInGroup(btn.dataset.group).reduce((sum, key) => {
-      const el = TABS[key].badgeId && document.getElementById(TABS[key].badgeId);
-      const n = el && !el.hidden ? parseInt(el.textContent, 10) : 0;
-      return sum + (Number.isFinite(n) ? n : 0);
-    }, 0);
-    const badge = btn.querySelector(".admin-group-badge");
-    badge.textContent = total > 99 ? "99+" : String(total);
-    badge.hidden = total <= 0;
-    const label = btn.querySelector(".admin-bottom-label").textContent;
+function adminSectionBadgeTotal(sectionId) {
+  return adminTabsInSection(sectionId).reduce((sum, key) => {
+    const t = TABS[key];
+    if (!t.rollup || !t.badgeId || !adminTabAllowed(key)) return sum;
+    const el = document.getElementById(t.badgeId);
+    const n = el && !el.hidden ? parseInt(el.textContent, 10) : 0;
+    return sum + (Number.isFinite(n) ? n : 0);
+  }, 0);
+}
+
+function adminSyncSectionBadges() {
+  document.querySelectorAll("#adminTabList .admin-section-btn, #adminBottomBar .admin-bottom-btn").forEach((btn) => {
+    const total = adminSectionBadgeTotal(btn.dataset.section);
+    const badge = btn.querySelector(".admin-section-badge");
+    if (badge) {
+      badge.textContent = total > 99 ? "99+" : String(total);
+      badge.hidden = total <= 0;
+    }
+    const label = btn.querySelector(".admin-section-label").textContent;
     btn.setAttribute("aria-label", total > 0 ? `${label} (${total} new)` : label);
   });
 }
 
 /* Sets a tab's count badge; 0/null hides it. */
 function setTabBadge(key, n) {
-  const t = TABS[key];
+  const t = TABS[adminResolveTab(key) || key];
   if (!t || !t.badgeId) return;
   let el = document.getElementById(t.badgeId);
   if (!el) {
@@ -299,40 +346,65 @@ function setTabBadge(key, n) {
   const count = Number(n) || 0;
   el.textContent = String(count);
   el.hidden = count <= 0;
-  adminSyncGroupBadges();
+  adminSyncSectionBadges();
 }
 
+/* Highlights the current section/sub-tab, shows only the panel of the
+   current tab (tabs may share a panel), hides what staff can't use. */
 function adminSyncNavState() {
-  const activeGroup = currentAdminTab && TABS[currentAdminTab] ? TABS[currentAdminTab].group : null;
+  const cur = currentAdminTab && TABS[currentAdminTab] ? currentAdminTab : null;
+  const activeSection = cur ? TABS[cur].section : null;
+  const activePanel = cur ? TABS[cur].panelId : null;
   Object.keys(TABS).forEach((key) => {
     const { btnId, panelId } = TABS[key];
-    const active = key === currentAdminTab;
+    const active = key === cur;
     const btn = document.getElementById(btnId);
     if (btn) {
+      btn.hidden = !adminTabAllowed(key);
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-selected", String(active));
       btn.tabIndex = active ? 0 : -1;
     }
     const panel = document.getElementById(panelId);
-    if (panel && currentAdminTab) panel.hidden = !active;
+    if (panel && cur) {
+      panel.hidden = panelId !== activePanel;
+      if (active) panel.setAttribute("aria-labelledby", btnId);
+    }
   });
-  // Nothing selected yet (before the first switchTab): keep the first
-  // tab reachable with Tab.
-  if (!currentAdminTab) {
-    const first = document.querySelector("#adminTabList [role=tab]");
-    if (first) first.tabIndex = 0;
-  }
-  document.querySelectorAll("#adminTabList .admin-nav-group").forEach((g) => {
-    g.classList.toggle("is-active-group", g.dataset.group === activeGroup);
-  });
-  document.querySelectorAll("#adminBottomBar .admin-bottom-btn").forEach((b) => {
-    const on = b.dataset.group === activeGroup;
+
+  const visibleSections = new Set(adminSectionList().filter((s) => adminTabsInSection(s.id).some(adminTabAllowed)).map((s) => s.id));
+  document.querySelectorAll("#adminTabList .admin-section-btn, #adminBottomBar .admin-bottom-btn").forEach((b) => {
+    const on = b.dataset.section === activeSection;
+    b.hidden = !visibleSections.has(b.dataset.section);
     b.classList.toggle("active", on);
-    if (on) b.setAttribute("aria-current", "page");
-    else b.removeAttribute("aria-current");
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
-  const nav = document.getElementById("adminNav");
-  if (nav) nav.classList.toggle("is-single-group", adminTabsInGroup(activeGroup).length <= 1);
+
+  const sub = document.getElementById("adminSubnav");
+  if (sub) {
+    const visibleTabs = activeSection ? adminTabsInSection(activeSection).filter(adminTabAllowed) : [];
+    sub.hidden = visibleTabs.length < 2;
+    sub.dataset.section = activeSection || "";
+    sub.querySelectorAll(".admin-subnav-list").forEach((tl) => {
+      tl.hidden = tl.dataset.section !== activeSection;
+    });
+    // Nothing selected yet: keep the first visible sub-tab reachable with Tab.
+    if (!cur) {
+      const first = sub.querySelector("[role=tab]:not([hidden])");
+      if (first) first.tabIndex = 0;
+    } else if (!sub.hidden) {
+      adminScrollSubnavToActive();
+    }
+  }
+  adminSyncSectionBadges();
+}
+
+/* Centres the active sub-tab in a scrolling (phone) sub-nav. */
+function adminScrollSubnavToActive() {
+  const tl = document.querySelector("#adminSubnav .admin-subnav-list:not([hidden])");
+  const btn = tl && tl.querySelector(".admin-tab.active");
+  if (!tl || !btn || tl.scrollWidth <= tl.clientWidth) return;
+  tl.scrollLeft = Math.max(0, btn.offsetLeft - (tl.clientWidth - btn.offsetWidth) / 2);
 }
 
 /* ----- Hash routing: admin.html#orders, #orders?status=new ----- */
@@ -364,14 +436,22 @@ function parseAdminHash(hash) {
 
 /* Shows one tab. `params` (optional) goes to the tab's param handlers and
    onEnter. opts.history: "push" (default) | "replace" | false — how the
-   URL hash is updated. Unknown tab -> the default tab (Overview). */
+   URL hash is updated. Old keys ("settings") are resolved to their tab; an
+   unknown tab, or one hidden from staff, opens the default tab (Overview). */
 function switchTab(tab, params, opts) {
   const o = opts || {};
-  if (!TABS[tab]) tab = adminDefaultTab();
+  const resolved = adminResolveTab(tab);
+  if (!resolved || !adminTabAllowed(resolved)) {
+    tab = adminDefaultTab();
+    params = undefined;
+  } else {
+    tab = resolved;
+  }
   if (!tab) return;
+  const from = currentAdminTab;
   const changed = tab !== currentAdminTab;
   currentAdminTab = tab;
-  adminLastTabInGroup[TABS[tab].group] = tab;
+  adminLastTabInSection[TABS[tab].section] = tab;
   adminSyncNavState();
 
   if (o.history !== false && typeof history !== "undefined" && history.pushState) {
@@ -396,7 +476,8 @@ function switchTab(tab, params, opts) {
     });
   }
   const entry = TABS[tab];
-  if (entry && entry.onEnter) entry.onEnter(hasParams ? params : undefined);
+  if (entry && entry.onEnter) entry.onEnter(hasParams ? params : undefined, { from });
+  try { document.dispatchEvent(new CustomEvent("admin-tab-changed", { detail: { tab, from, params: hasParams ? params : undefined } })); } catch (e) { /* old browser */ }
 }
 
 /* Deep link from anywhere: adminNavigate("orders", { status: "new" }). */
@@ -405,12 +486,21 @@ function adminNavigate(tab, params) {
 }
 window.adminNavigate = adminNavigate;
 
+/* Opens a section (sidebar / bottom bar): the sub-tab last used in it, else
+   its first visible one. */
+function adminOpenSection(sectionId) {
+  const keys = adminTabsInSection(sectionId).filter(adminTabAllowed);
+  const target = keys.includes(adminLastTabInSection[sectionId]) ? adminLastTabInSection[sectionId] : keys[0];
+  if (target && target !== currentAdminTab) switchTab(target);
+}
+
 /* Opens the tab named by the URL hash (falls back to Overview). Called
    by enterDashboard() once the dashboard is visible, and on Back/Forward. */
 function adminRouteFromHash(opts) {
   const { tab, params } = parseAdminHash(location.hash);
-  const target = TABS[tab] ? tab : adminDefaultTab();
-  switchTab(target, TABS[tab] ? params : undefined, { history: (opts && opts.history) != null ? opts.history : "replace" });
+  const resolved = adminResolveTab(tab);
+  const target = resolved && adminTabAllowed(resolved) ? resolved : adminDefaultTab();
+  switchTab(target, resolved ? params : undefined, { history: (opts && opts.history) != null ? opts.history : "replace" });
 }
 
 function adminOnHistoryNav() {
@@ -419,14 +509,17 @@ function adminOnHistoryNav() {
   // popstate and hashchange both fire for one manual hash edit.
   if (location.hash === adminLastRoutedHash) return;
   const { tab } = parseAdminHash(location.hash);
-  adminRouteFromHash({ history: TABS[tab] ? false : "replace" });
+  // A key that needs rewriting (old alias, unknown) gets its hash replaced.
+  adminRouteFromHash({ history: TABS[tab] && adminTabAllowed(tab) ? false : "replace" });
 }
 
-/* Roving tabindex + Arrow/Home/End over the VISIBLE tabs (on phones only
-   the current group's chips are visible). Manual activation: arrows move
-   focus, Enter/Space opens the tab (several tabs fetch on open). */
-function adminTabListKeydown(e) {
-  const tabs = [...document.querySelectorAll("#adminTabList [role=tab]")].filter((t) => t.offsetParent !== null || t.getClientRects().length);
+/* Roving tabindex + Arrow/Home/End over the sub-tabs of the focused tab
+   list. Manual activation: arrows move focus, Enter/Space opens the tab
+   (several tabs fetch on open). */
+function adminSubnavKeydown(e) {
+  const tl = e.target.closest && e.target.closest("[role=tablist]");
+  if (!tl) return;
+  const tabs = [...tl.querySelectorAll("[role=tab]")].filter((t) => !t.hidden);
   const i = tabs.indexOf(document.activeElement);
   if (i === -1) return;
   let next = null;
@@ -452,10 +545,17 @@ function adminSyncShellVisibility() {
   document.body.classList.toggle("admin-signed-in", on);
 }
 
+/* The role class on <body> (owner / staff) can change after the nav is
+   built: re-apply what staff may see, and leave a tab they can't use. */
+function adminOnRoleChange() {
+  adminSyncNavState();
+  if (currentAdminTab && !adminTabAllowed(currentAdminTab)) switchTab(adminDefaultTab(), undefined, { history: "replace" });
+}
+
 function initAdminShell() {
   renderAdminNav();
-  const list = document.getElementById("adminTabList");
-  if (list) list.addEventListener("keydown", adminTabListKeydown);
+  const sub = document.getElementById("adminSubnav");
+  if (sub) sub.addEventListener("keydown", adminSubnavKeydown);
   window.addEventListener("popstate", adminOnHistoryNav);
   window.addEventListener("hashchange", adminOnHistoryNav);
   const skip = document.getElementById("adminSkipLink");
@@ -472,6 +572,9 @@ function initAdminShell() {
   const dash = document.getElementById("dashboardView");
   if (dash && typeof MutationObserver === "function") {
     new MutationObserver(adminSyncShellVisibility).observe(dash, { attributes: true, attributeFilter: ["hidden"] });
+  }
+  if (typeof MutationObserver === "function") {
+    new MutationObserver(adminOnRoleChange).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   }
   adminSyncShellVisibility();
 }
