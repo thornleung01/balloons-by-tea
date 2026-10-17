@@ -75,6 +75,10 @@
 .admin-section-btn.active .admin-icon { color: var(--a-accent-text); }
 /* Count badge look comes from .a-badge.a-badge--count (css/admin-tokens.css); this places and hides it. */
 .admin-section-badge { position: absolute; top: -6px; right: -12px; }
+/* In the sidebar the count sits at the right end of the row, clear of the label. */
+.admin-section-btn { position: relative; }
+.admin-section-btn .admin-section-icon { position: static; }
+.admin-section-btn .admin-section-badge { top: 50%; right: var(--a-space-3); transform: translateY(-50%); }
 .admin-tab-badge[hidden] { display: none; }
 .admin-section-btn[hidden], .admin-bottom-btn[hidden], .admin-subtab[hidden],
 .admin-subnav[hidden], .admin-subnav-list[hidden], .settings-subnav[hidden] { display: none; }
