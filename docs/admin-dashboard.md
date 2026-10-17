@@ -6,33 +6,30 @@ Files: `admin.html` (header, nav containers, Overview panel), `js/admin-core.js`
 
 ## Adding a tab
 
+The admin has five sections (Home, Orders, Products, Website, Settings); a tab is
+a sub-tab of one section. The full table, options and rules are in
+[admin-navigation.md](admin-navigation.md). In short:
+
 ```js
 registerAdminTab("activity", {
   panelId: "activityPanel",          // required; your panel element inside #dashboardView, with `hidden`
-  btnId: "tabActivityBtn",           // optional (default tab<Key>Btn); created for you
-  label: "Activity",                 // optional (default: key capitalised)
-  group: "site",                     // "overview" | "sales" | "catalog" | "site" | a new key (new group is appended)
-  icon: "list",                      // optional, key of ADMIN_ICONS (add your own: ADMIN_ICONS.trash = '<path .../>')
-  order: 50,                         // optional, position inside the group
+  section: "settings",               // "home" | "orders" | "products" | "website" | "settings" (default settings)
+  subLabel: "Activity",              // short text of the sub-tab button
+  subOrder: 30,                      // position inside the section
   badgeId: "activityBadge",          // optional count badge; set with setTabBadge("activity", n)
   onEnter: (params) => refreshActivity(params)
 });
 ```
 
 Don't add tab buttons to `admin.html`. The nav is built from `TABS` by
-`renderAdminNav()`. If an element with your `btnId` already exists in the page,
-it gets moved into the nav and reused, so a stray hand-written button still
-works. A tab with no `group` goes into **Site**. Tabs registered after the nav
-is built show up immediately.
+`renderAdminNav()`. Tabs registered after the nav is built show up immediately.
 
-Groups: Overview | Sales (Orders, Analytics, Delivery) | Catalog (Products,
-Collections, Library) | Site (Gallery, Nav, FAQ, Settings).
-
-- **Desktop (≥800px):** a sticky left sidebar with a heading for each group.
-- **Phones (<800px):** a fixed bottom bar with one button per group. Tapping a
-  group opens the tab you last used in it, and a sticky chip row under the header
-  lists that group's tabs. The chip row is hidden for one-tab groups (Overview).
-  Each group button shows the total of its tabs' badges.
+- **Desktop (>=800px):** a sticky left sidebar with the five sections.
+- **Phones (<800px):** a fixed bottom bar with the same five sections. Tapping one
+  opens the sub-tab you last used in it. The section's sub-tabs are a row of
+  buttons at the top of the content (sticky under the header on phones, scrolls
+  sideways). The row is hidden when a section has fewer than two visible sub-tabs.
+  Each section button shows the total of its sub-tabs' badges.
 
 ## Deep links and routing
 
@@ -72,9 +69,11 @@ Quick actions: Add product, Block a date, View site.
 
 ## Accessibility
 
-- `#adminTabList` is the `role=tablist` and each button is a `role=tab` with
-  `aria-controls`. Panels get `role=tabpanel` and `aria-labelledby`.
-- Roving tabindex. Arrow keys, Home and End move between the visible tabs; Enter
+- Each section's sub-tabs are a `role=tablist` inside `#adminSubnav`; each button is a
+  `role=tab` with `aria-selected` and `aria-controls`. Panels get `role=tabpanel` and
+  `aria-labelledby`. The sidebar and bottom bar buttons are plain buttons with
+  `aria-current="page"` on the current section.
+- Roving tabindex. Arrow keys, Home and End move between the visible sub-tabs; Enter
   or Space opens a tab (manual activation, because several tabs fetch data when
   they open).
 - There is a skip link to the main content and visible `:focus-visible` outlines.
