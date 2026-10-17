@@ -225,19 +225,13 @@
 /* ===== Staff role =====
    js/admin-auth-extras.js puts role-staff on <body> for staff logins. This
    is only tidying: the database refuses staff writes to everything below
-   anyway (supabase-migrations/30-safety.sql). Nav buttons are found by the
-   data-tab / data-group attributes js/admin-core.js puts on them. */
-body.role-staff [data-tab="analytics"],
-body.role-staff [data-tab="delivery"],
-body.role-staff [data-tab="collections"],
-body.role-staff [data-tab="library"],
-body.role-staff [data-tab="gallery"],
-body.role-staff [data-tab="nav"],
-body.role-staff [data-tab="faq"],
-body.role-staff [data-tab="settings"],
-body.role-staff [data-tab="activity"],
-body.role-staff .admin-nav-group[data-group="site"],
-body.role-staff .admin-bottom-btn[data-group="site"],
+   anyway (supabase-migrations/30-safety.sql). Sub-tabs are found by the
+   data-tab attribute js/admin-core.js puts on them (it also adds data-owner-only
+   to every ownerOnly tab and hides sections with no usable sub-tab itself; see
+   docs/admin-navigation.md). */
+body.role-staff :is([data-tab="analytics"], [data-tab="trash"], [data-tab="collections"], [data-tab="library"],
+  [data-tab="site"], [data-tab="gallery"], [data-tab="reviews"], [data-tab="faq"], [data-tab="nav"],
+  [data-tab="business"], [data-tab="delivery"], [data-tab="account"], [data-tab="activity"]),
 body.role-staff #ovAddProductBtn,
 body.role-staff #ovBlockDateBtn,
 /* Products: read-only list */
