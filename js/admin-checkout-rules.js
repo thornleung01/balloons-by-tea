@@ -225,7 +225,6 @@
 
   async function loadDeliverySummary() {
     const client = getSupabaseClient();
-    const el = $("crDeliverySummary");
     const notice = $("crMigrationNotice");
     const { data, error } = await client.from("delivery_areas").select("fsa,fee");
     if (error) {
@@ -233,17 +232,9 @@
       if (notice && missingCol) {
         notice.innerHTML = `<p class="a-inline-note checkout-rules-notice" role="status">${escapeHtml(MIGRATION)} has not been run yet. Until it is, per-product notice, delivery fees and the saved order breakdown (delivery and tax lines) are not available, and customers cannot be stopped by the server on short notice. The minimum notice and tax settings below still work on the website. Run the file once in your Supabase SQL Editor (Dashboard, SQL Editor, paste, Run).</p>`;
       }
-      if (el) el.textContent = missingCol ? "Delivery fees need the migration above." : "Delivery fees are set for each area on the Delivery tab.";
       return;
     }
     if (notice) notice.innerHTML = "";
-    const rows = data || [];
-    const withFee = rows.filter((r) => Number(r.fee) > 0).length;
-    if (el) {
-      el.textContent = !rows.length
-        ? "No delivery areas yet, so every address is accepted and there is no delivery fee. Add areas and set fees on the Delivery tab."
-        : `${rows.length} delivery area${rows.length === 1 ? "" : "s"}, ${withFee} with a fee. Set fees for each area on the Delivery tab.`;
-    }
   }
 
   async function save(e) {
@@ -272,7 +263,7 @@
     loadRules();
     fill(next);
     setStatus("Saved. The website uses these rules now.", "success");
-    if (typeof adminToast === "function") adminToast("Order rules saved", "success");
+    if (typeof adminToast === "function") adminToast("Order rules saved", { kind: "success" });
   }
 
   function build() {
