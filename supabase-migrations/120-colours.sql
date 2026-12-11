@@ -76,7 +76,8 @@ alter table public.orders add constraint orders_colour_notes_check
 --   - items must still be a JSON array (anything else becomes '[]'); the
 --     size and length limits stay in orders_v2_insert_guard().
 -- A separate trigger, so the existing order triggers are not touched. It is
--- named so that it runs first (BEFORE INSERT triggers fire alphabetically).
+-- BEFORE INSERT triggers fire alphabetically, so orders_checkout_rules_guard
+-- runs before this one: it must not assume items is already an array.
 create or replace function public.orders_colours_guard()
 returns trigger
 language plpgsql

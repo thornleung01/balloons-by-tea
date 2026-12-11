@@ -364,15 +364,17 @@
     status("Saving...");
     try {
       const changed = await work();
-      if (box !== opened) return;
+      const stillOpen = box === opened;
       if (changed === false) {
-        status("Nothing has changed.");
+        if (stillOpen) status("Nothing has changed.");
         return;
       }
       try { sessionStorage.removeItem("photoAltMap:v1"); } catch (e) { /* storage unavailable */ }
-      reopen = { key: opened.key, message, y: frameWindow().scrollY };
+      // The change is saved even if the box was closed meanwhile (another page
+      // picked, say): the page behind must still show it.
+      reopen = stillOpen ? { key: opened.key, message, y: frameWindow().scrollY } : null;
       ready = false;
-      closeBox();
+      if (stillOpen) closeBox();
       frameWindow().location.reload();
     } catch (err) {
       if (box === opened) status("Couldn't save: " + (err.message || err), "error");
