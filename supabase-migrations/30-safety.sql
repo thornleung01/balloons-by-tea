@@ -588,7 +588,7 @@ declare
     'faq_items', 'layout_overrides', 'layout_overrides_history',
     'analytics_events', 'blocked_dates', 'delivery_areas', 'gallery_items',
     -- Added by other admin features; skipped until they exist.
-    'order_events', 'content_history', 'photo_meta'
+    'order_events', 'content_history', 'photo_meta', 'reviews', 'customer_notes'
     -- Deliberately NOT restorable: admin_users (restoring role rows could
     -- grant admin access) and audit_log (the activity record must not be
     -- rewritable). Both are backed up read-only. rate_limit_secret,

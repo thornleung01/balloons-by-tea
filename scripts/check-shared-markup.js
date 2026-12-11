@@ -18,6 +18,8 @@
  * block per page, and reports whether all pages agree. Run it by hand before
  * shipping a change to any of these shared blocks, or wire it into CI.
  *
+ * The data-edit-key / data-edit-type attributes are ignored.
+ *
  * Exit code 0 = all blocks consistent across all pages.
  * Exit code 1 = drift found (or a page/block could not be extracted).
  *
@@ -132,7 +134,10 @@ function main() {
         missing.push(`${page}: could not find/extract "${blockName}" block`);
         results[blockName][page] = null;
       } else {
-        results[blockName][page] = { hash: hash(block), text: block };
+        // data-edit-* only tells the on-page editor what can be typed over; it is
+        // on some pages and not others, and visitors see no difference.
+        const shown = block.replace(/\s+data-edit-(?:key|type)="[^"]*"/g, "");
+        results[blockName][page] = { hash: hash(shown), text: shown };
       }
     }
   }

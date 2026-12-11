@@ -32,7 +32,9 @@ let pdQty = 1;
 let pdSavedScrollY = 0;
 let pdVariantName = null;   // chosen size/option name (item.variants), or null
 let pdAddonNames = new Set(); // ticked add-on names (item.addons)
-let pdSavedHead = null;     // { title, description } to restore after an SEO override
+let pdColourState = { selected: [], note: "" }; // balloon colours picked (js/colours.js)
+let pdColourPicker = null;
+let pdSavedHead = null;    // { title, description } to restore after an SEO override
 
 const PD_ICONS = {
   share: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -129,6 +131,7 @@ function ensureProductDetail() {
             <h2 class="pd-title" id="pdTitle" tabindex="-1"></h2>
             <p class="pd-price"></p>
             <p class="pd-stock-note" hidden></p>
+            <p class="pd-notice" hidden></p>
             <div class="pd-options" hidden></div>
             <p class="pd-desc"></p>
             <button type="button" class="pd-share">${PD_ICONS.share}<span>Share</span></button>
@@ -202,6 +205,7 @@ function renderProductDetail() {
   // product without them renders exactly as before.
   pdVariantName = Array.isArray(item.variants) && item.variants.length ? item.variants[0].name : null;
   pdAddonNames = new Set();
+  pdColourState = { selected: [], note: "" };
   renderDetailOptions();
   renderDetailPrice();
   const stockNote = root.querySelector(".pd-stock-note");
@@ -209,6 +213,11 @@ function renderProductDetail() {
   stockNote.hidden = !(soldOut || (typeof item.stock === "number" && item.stock > 0 && item.stock <= 3));
   stockNote.textContent = soldOut ? "Sold out" : `Only ${item.stock} left`;
   stockNote.classList.toggle("is-sold-out", soldOut);
+  // "Needs 3 days notice" (minimum notice, supabase-migrations/70-checkout-rules.sql).
+  const noticeNote = root.querySelector(".pd-notice");
+  const noticeText = typeof productNoticeText === "function" ? productNoticeText(item) : "";
+  noticeNote.hidden = !noticeText;
+  noticeNote.textContent = noticeText;
 
   const desc = root.querySelector(".pd-desc");
   desc.textContent = String(item.description || "").trim(); // CSS pre-line keeps its line breaks
@@ -374,7 +383,9 @@ function renderDetailOptions() {
   box.replaceChildren();
   const variants = Array.isArray(item.variants) ? item.variants : [];
   const addons = Array.isArray(item.addons) ? item.addons : [];
-  box.hidden = !variants.length && !addons.length;
+  const hasColours = !!window.AuraColours && AuraColours.itemHasColours(item);
+  pdColourPicker = null;
+  box.hidden = !variants.length && !addons.length && !hasColours;
   if (box.hidden) return;
 
   if (variants.length) {
@@ -440,6 +451,9 @@ function renderDetailOptions() {
     });
     box.appendChild(group);
   }
+
+  // Balloon colours: swatch picker with a counter, required check and note.
+  if (hasColours) pdColourPicker = AuraColours.renderPicker(box, item, pdColourState, () => {});
 }
 
 /* ---------- SEO (product-level title/description) ---------- */
@@ -499,6 +513,15 @@ function addDetailToCart() {
   const product = { id: item.id, name: item.name, price: choice.unitPrice, collection };
   if (choice.variant) product.variant = choice.variant;
   if (choice.addons.length) product.addons = choice.addons;
+  if (pdColourPicker) {
+    const problem = pdColourPicker.validate();
+    if (problem) {
+      pdColourPicker.showError(problem);
+      pdColourPicker.focusFirst();
+      return;
+    }
+    Object.assign(product, AuraColours.selectionToLine(item, pdColourState));
+  }
   addToCart(product, pdQty, "detail");
   const label = typeof cartLineLabel === "function" ? cartLineLabel(product) : item.name;
   showToast(pdQty > 1 ? `${pdQty} x ${label} added to cart` : `${label} added to cart`);
@@ -567,8 +590,6 @@ function isProductDetailOpen() {
 function openProductDetail(id, options) {
   const opts = options || {};
   const source = opts.source || "card";
-  // The page editor uses clicks on cards to select them.
-  if (source === "card" && document.body.classList.contains("edit-mode-active")) return false;
 
   const found = findProductWithCollection(id);
   if (!found) {

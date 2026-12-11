@@ -5,13 +5,11 @@
 
    Reuses from js/admin-core.js / js/admin-library.js: escapeHtml(), mustAffect() (around every
    write), persistSortOrder() + wireUpRowReorder() + the row lock toggles
-   (reordering), openPhotoLibrary({ onAdd }) (the same Library picker the
-   product form uses), uploadSiteImage(..., "gallery") (compressed upload
+   (reordering), uploadSiteImage(..., "gallery") (compressed upload
    into site-images/gallery/), openImagePreviewSet() (thumbnail preview).
 
-   Deleting a gallery row never deletes the photo file: the file stays in
-   its bucket, and the Library's "is this photo used?" checks know about
-   gallery_items.image_url (see selectGalleryItemsForReferences()). */
+   Deleting a gallery row never deletes the photo file: it stays in its
+   bucket. */
 (function () {
   const TABLE = "gallery_items";
   const CAPTION_MAX = 300;
@@ -25,25 +23,17 @@
     root.innerHTML = `
       <div class="gallery-admin-head">
         <div>
-          <h2>Past Events Gallery</h2>
-          <p class="panel-subtitle">Photos for the public <a href="gallery.html" target="_blank" rel="noopener">Past events page</a>. Each one gets an "Order something like this" link: to the linked product, or to the custom order form with the photo attached. The page isn't in the menu until you add a nav item linking to <code>gallery.html</code> on the Nav tab.</p>
+          <p class="muted">Shown on the <a href="gallery.html" target="_blank" rel="noopener">past events page</a>.</p>
         </div>
       </div>
       <div class="library-toolbar gallery-admin-toolbar" id="galleryAdminToolbar">
-        <button type="button" class="btn btn-outline btn-sm" id="galleryAddFromLibraryBtn">Add from library</button>
-        <label class="btn btn-outline btn-sm" for="galleryUploadInput">Upload new photos</label>
+        <label class="btn" for="galleryUploadInput">Add photos</label>
         <input id="galleryUploadInput" type="file" accept="image/*" multiple hidden/>
       </div>
       <div class="form-status" id="galleryAdminStatus" role="status" aria-live="polite"></div>
       <datalist id="galleryOccasionOptions"></datalist>
       <div id="galleryAdminList">${adminSkeletonList(3, true)}</div>
     `;
-    root.querySelector("#galleryAddFromLibraryBtn").addEventListener("click", () => {
-      openPhotoLibrary({
-        subtitle: "Pick the photos to add to the Past events gallery. They're added at the end, switched on.",
-        onAdd: (urls) => addPhotos(urls)
-      });
-    });
     root.querySelector("#galleryUploadInput").addEventListener("change", handleUpload);
     const listEl = root.querySelector("#galleryAdminList");
     listEl.addEventListener("click", handleListClick);
@@ -117,7 +107,7 @@
     if (!listEl) return;
     renderOccasionOptions();
     if (!galleryCache.length) {
-      listEl.innerHTML = adminEmptyHtml("No gallery photos yet", "Choose Add from library or Upload new photos above. Until you add some, the public page shows a friendly \"photos are on their way\" message.");
+      listEl.innerHTML = adminEmptyHtml("No gallery photos yet", "Use Add photos above. Until you add some, the public page shows a friendly \"photos are on their way\" message.");
       return;
     }
     listEl.innerHTML = galleryCache.map((g, i) => `
@@ -143,7 +133,7 @@
             <span class="toggle-switch"><input type="checkbox" class="gallery-active-toggle" data-id="${escapeHtml(g.id)}" aria-label="Show on gallery page" ${g.active !== false ? "checked" : ""}/><span class="toggle-slider"></span></span>
             <span class="site-switch-text">${g.active === false ? "Hidden" : "Showing"}</span>
           </label>
-          <button type="button" class="danger gallery-delete-btn" data-id="${escapeHtml(g.id)}">Remove</button>
+          <button type="button" class="btn btn-sm danger gallery-delete-btn" data-id="${escapeHtml(g.id)}">Delete</button>
         </div>
       </div>
     `).join("");
@@ -173,15 +163,15 @@
       const found = rowFor(del);
       if (!found) return;
       const name = found.item.caption ? `"${found.item.caption}"` : "this photo";
-      if (!(await adminConfirm({ title: `Remove ${name} from the gallery?`, message: "The photo file itself stays in your Library.", confirmLabel: "Remove from gallery", danger: true }))) return;
+      if (!(await adminConfirm({ title: `Delete ${name} from the gallery?`, message: "The photo file itself stays in your Library.", confirmLabel: "Delete photo", danger: true }))) return;
       del.disabled = true;
       const { error } = await mustAffect(getSupabaseClient().from(TABLE).delete().eq("id", found.item.id));
       if (error) {
         del.disabled = false;
-        setStatus("Couldn't remove: " + error.message, "error");
+        setStatus("Couldn't delete: " + error.message, "error");
         return;
       }
-      setStatus("Removed from the gallery.", "success");
+      setStatus("Deleted from the gallery.", "success");
       await loadList();
     }
   }

@@ -3,15 +3,15 @@
  *
  * Serves the repo on a random local port, injects a fake Supabase client with
  * realistic data, opens admin.html and, for every registered admin tab (plus a
- * few extra views: orders drawer, login, dialog, toast) at 390 / 768 / 1280 px
- * wide in light and dark themes, it:
+ * few extra views: one order, product form, login, dialog, toast) at 390 / 768 /
+ * 1280 px wide, it:
  *   - saves a screenshot,
  *   - fails on page errors, native dialogs and horizontal scroll,
  *   - runs a contrast audit over every visible text node (WCAG AA: 4.5:1,
  *     3:1 for large text = >= 24px or >= 18.66px bold).
  *
  * Usage:
- *   node scripts/admin-visual-check.js [--theme light|dark|both] [--tabs a,b]
+ *   node scripts/admin-visual-check.js [--tabs a,b]
  *        [--widths 390,768,1280] [--out DIR] [--views] [--no-shots] [--verbose]
  *
  *   --tabs   comma list of tab keys, or "none" to skip tabs. Default: all.
@@ -34,8 +34,7 @@ function arg(name, def) {
   const v = argv[i + 1];
   return v === undefined || v.startsWith("--") ? true : v;
 }
-const THEME_ARG = String(arg("theme", "both"));
-const THEMES = THEME_ARG === "both" ? ["light", "dark"] : [THEME_ARG];
+const THEMES = ["light"]; // the admin has no dark theme
 const WIDTHS = String(arg("widths", "390,768,1280")).split(",").map(Number).filter(Boolean);
 const OUT = String(arg("out", path.join(os.tmpdir(), "admin-shots")));
 const TAB_ARG = arg("tabs", null);
@@ -235,7 +234,6 @@ const fail = (m) => { failures++; console.log("FAIL " + m); };
       await ctx.route(/cdn\.jsdelivr\.net/, (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: "" }));
       await ctx.route(/fonts\.(googleapis|gstatic)|google|clarity|supabase\.co/, (r) => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
       await ctx.addInitScript(STUB);
-      await ctx.addInitScript((t) => { try { localStorage.setItem("adminTheme", t); } catch (e) {} }, theme);
 
       async function open(extraInit) {
         const page = await ctx.newPage();
@@ -253,10 +251,7 @@ const fail = (m) => { failures++; console.log("FAIL " + m); };
         checks++;
         const tag = label + " " + name;
         if (!NO_SHOTS) await page.screenshot({ path: path.join(OUT, label + "-" + name + ".png") });
-        const st = await page.evaluate(() => ({
-          h: document.documentElement.scrollWidth > window.innerWidth + 2,
-          theme: getComputedStyle(document.body).colorScheme,
-          dataTheme: document.documentElement.dataset.theme || "" }));
+        const st = await page.evaluate(() => ({ h: document.documentElement.scrollWidth > window.innerWidth + 2 }));
         if (st.h) fail(tag + ": horizontal scroll");
         if (errs.length) { errs.splice(0).forEach((e) => fail(tag + ": " + e)); }
         const res = await page.evaluate(contrastAudit, { text: TEXT_MIN, large: LARGE_MIN, skipGradient: false, scope: scope || "" });
@@ -285,23 +280,17 @@ const fail = (m) => { failures++; console.log("FAIL " + m); };
         if (!NO_VIEWS && !TAB_ARG) {
           await page.evaluate(() => adminNavigate("orders", { orderId: "1" })).catch(() => {});
           await page.waitForTimeout(600);
-          await inspect(page, errs, "orders-drawer", "#orderDrawer");
-          await page.keyboard.press("Escape");
+          await inspect(page, errs, "one-order", "#orderDrawer");
+          await page.evaluate(() => adminNavigate("products"));
+          await page.waitForTimeout(400);
+          await page.click('.edit-btn[data-id="1"]');
+          await page.click("#pfMore summary");
+          await page.waitForTimeout(400);
+          await inspect(page, errs, "product-form", "#productFormView");
           await page.evaluate(() => { adminToast("Saved your changes", { kind: "success", duration: 0 }); adminToast("Something went wrong", { kind: "error", duration: 0 }); adminToast("Heads up", { kind: "info", duration: 0 }); });
           await page.evaluate(() => { adminConfirm({ title: "Delete product?", message: "This cannot be undone.", confirmLabel: "Delete", danger: true }); });
           await page.waitForTimeout(300);
           await inspect(page, errs, "dialog-toasts", ".aui-backdrop, .aui-toasts");
-          // Modals from the products tab: CSV import and the photo library picker.
-          for (const [name, sel] of [["modal-csv", "#importProductsCsvBtn"], ["modal-library", "#openPhotoLibraryBtn"]]) {
-            await page.keyboard.press("Escape");
-            await page.evaluate(() => { document.querySelectorAll(".aui-backdrop").forEach((n) => n.remove()); document.querySelectorAll(".aui-toast").forEach((n) => n.remove()); adminNavigate("products"); });
-            await page.waitForTimeout(250);
-            const clicked = await page.evaluate((sel) => { const b = document.querySelector(sel); if (!b) return false; b.click(); return true; }, sel);
-            if (!clicked) { fail(label + " " + name + ": trigger " + sel + " not found"); continue; }
-            await page.waitForTimeout(500);
-            await inspect(page, errs, name, ".modal.open");
-            await page.evaluate(() => document.querySelectorAll(".modal.open").forEach((m) => m.classList.remove("open")));
-          }
         }
       }
       await page.close();

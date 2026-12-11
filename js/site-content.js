@@ -42,10 +42,8 @@ async function loadSiteContent() {
     console.warn("[Balloons by Tea] Could not load live site content, using the built-in page content instead.", err);
     return false;
   } finally {
-    // Independent of the settings result: alt text and the ?edit=1 entry
-    // point each degrade to "do nothing" on their own.
+    // Independent of the settings result; does nothing if it fails.
     initPhotoAlt(client);
-    startEditModeFromUrl();
   }
 }
 
@@ -218,27 +216,6 @@ async function initPhotoAlt(client) {
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
 }
 
-/* ===== "Edit on page" entry point =====
-   admin.html links to e.g. index.html?edit=1. js/edit-mode.js only builds
-   its toggle button once it has confirmed an admin session, so wait for
-   that button and switch edit mode on; for anyone else nothing appears
-   and this gives up quietly. */
-function startEditModeFromUrl() {
-  let wanted = false;
-  try { wanted = new URLSearchParams(location.search).get("edit") === "1"; } catch (e) { return; }
-  if (!wanted) return;
-  let tries = 0;
-  const timer = setInterval(() => {
-    const btn = document.getElementById("editModeToggle");
-    if (btn) {
-      clearInterval(timer);
-      if (btn.getAttribute("aria-pressed") !== "true") btn.click();
-    } else if (++tries > 40) {
-      clearInterval(timer);
-    }
-  }, 250);
-}
-
 /* ===== Optimized built-in artwork =====
    The bundled images ship as resized WebP (scripts/optimize_images.py), but
    saved settings/collections rows can still hold the ORIGINAL paths (e.g.
@@ -286,7 +263,7 @@ function renderNav() {
     const divider = i < items.length - 1 ? '<li class="nav-divider" aria-hidden="true"></li>' : "";
     // item.id (not item.key, which is empty for admin-added items) is the
     // one identifier guaranteed unique and stable across a label/href
-    // edit or a reorder, so edit-mode's per-link move/resize overrides
+    // edit or a reorder, so saved per-link size and position overrides
     // stay attached to the right link even after either kind of change.
     return `<li><a href="${escapeHtml(item.href)}" data-page="${escapeHtml(pageKey)}" aria-label="${escapeHtml(item.label)}" data-edit-key="nav-item:${item.id}" data-edit-type="block">${icon}<span>${escapeHtml(item.label)}</span></a></li>${divider}`;
   }).join("");
@@ -421,6 +398,7 @@ function renderCategoryFilterAndTitle() {
       if (!tagline) {
         tagline = document.createElement("p");
         tagline.className = "collection-tagline";
+        tagline.setAttribute("data-edit-list", "categories");
         titleEl.closest(".collection-hero").querySelector(".container").appendChild(tagline);
       }
       tagline.textContent = match.tagline;
@@ -436,7 +414,8 @@ function renderFaqItems() {
   // question even if items get reordered later — same convention as
   // renderNav()'s nav-item:${item.id} keys.
   list.innerHTML = window.SITE_FAQ_ITEMS.map((item) => {
-    const paragraphs = String(item.answer || "").split(/\n\n+/).map((p) => `<p>${escapeHtml(p)}</p>`).join("");
+    // **two stars** make bold, as the built-in answers have.
+    const paragraphs = String(item.answer || "").split(/\n\n+/).map((p) => `<p>${escapeHtml(p).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")}</p>`).join("");
     return `<details class="faq-item" ${item.is_open_default ? "open" : ""}>
       <summary data-edit-key="faq-q:${item.id}" data-edit-type="text">${escapeHtml(item.question)}</summary>
       <div class="faq-answer" data-edit-key="faq-a:${item.id}" data-edit-type="text">${paragraphs}</div>

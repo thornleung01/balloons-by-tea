@@ -225,7 +225,20 @@ function productCardPriceMarkup(item) {
   return `<span class="price">${formatPrice(item.price)}</span>`;
 }
 
+/* "Needs 3 days notice" when the product sets its own minimum notice
+   (supabase-migrations/70-checkout-rules.sql); nothing otherwise. */
+function productNoticeText(item) {
+  const days = item && Number(item.minNoticeDays);
+  if (!days || days < 1) return "";
+  return `Needs ${days} ${days === 1 ? "day" : "days"} notice`;
+}
+function productNoticeMarkup(item) {
+  const text = productNoticeText(item);
+  return text ? `<p class="product-notice">${escapeHtml(text)}</p>` : "";
+}
+
 function itemNeedsOptionChoice(item) {
+  if (window.AuraColours && AuraColours.itemNeedsColourChoice(item)) return true; // colours are required
   return Array.isArray(item.variants) && item.variants.length > 1;
 }
 
@@ -270,6 +283,8 @@ function renderItemCards(items, gridId) {
       ${productCardBadgeMarkup(item)}${productArtMarkup(item)}
       <div class="product-body">
         <h3>${escapeHtml(item.name)}</h3>
+        ${productNoticeMarkup(item)}
+        ${window.AuraColours ? AuraColours.cardStripHtml(item) : ""}
         <div class="product-footer">
           ${productCardPriceMarkup(item)}
           ${productCardAddButtonMarkup(item)}
@@ -587,12 +602,16 @@ function getCart() {
 function saveCart(cart) {
   localStorage.setItem(CART_KEY, JSON.stringify(cart));
   updateCartBadge();
+  // js/checkout-rules.js re-works the minimum-notice message on this.
+  try { window.dispatchEvent(new Event("aura-cart-changed")); } catch (e) { /* old browser */ }
 }
 
 /* Cart line format (localStorage "auraBalloonCart"; orders are built from it):
      { id, name, price, collection, qty,
        variant?: { name, price },          chosen size/option
        addons?:  [{ name, price }, ...],   ticked extras
+       colors?:  [{ name, hex }, ...],     chosen balloon colours (js/colours.js)
+       colour_note?: "text",               customer's own colour wording
        key? }                              only on lines with options
    `price` is the UNIT price the customer pays: the variant's price (or the
    product's sale-aware price) plus every add-on. The same product with
@@ -607,6 +626,8 @@ function cartOptionsKey(product) {
   const parts = [];
   if (product.variant && product.variant.name) parts.push("v:" + product.variant.name);
   (Array.isArray(product.addons) ? product.addons : []).map((a) => a.name).sort().forEach((name) => parts.push("a:" + name));
+  // Balloon colours (js/colours.js): a different colour set is a different line.
+  if (window.AuraColours) AuraColours.keyParts(product).forEach((part) => parts.push(part));
   return parts.length ? `${product.id}::${parts.join("|")}` : null;
 }
 
@@ -618,10 +639,16 @@ function cartLineOptionsText(line) {
   return parts.join(", ");
 }
 
-/* Product name plus its options, for order summaries: "Arch [Large, + Helium]". */
-function cartLineLabel(line) {
+/* Product name plus its options, for order summaries: "Arch [Large, + Helium]".
+   Chosen colours are included ("Colours: Blush / Gold") unless withoutColours
+   is set (the cart and order summary show them as swatches instead). */
+function cartLineLabel(line, withoutColours) {
+  const parts = [];
   const opts = cartLineOptionsText(line);
-  return opts ? `${line.name} [${opts}]` : line.name;
+  if (opts) parts.push(opts);
+  const colourText = !withoutColours && window.AuraColours ? AuraColours.lineSummaryText(line) : "";
+  if (colourText) parts.push(colourText);
+  return parts.length ? `${line.name} [${parts.join(", ")}]` : line.name;
 }
 
 /* qty and source are optional (the product detail view passes both, e.g.
@@ -635,8 +662,10 @@ function addToCart(product, qty, source) {
   const line = { ...product };
   const key = cartOptionsKey(line);
   if (key) line.key = key;
-  else { delete line.key; delete line.variant; delete line.addons; }
+  else { delete line.key; delete line.variant; delete line.addons; delete line.colors; delete line.colour_note; }
   if (Array.isArray(line.addons) && !line.addons.length) delete line.addons;
+  if (Array.isArray(line.colors) && !line.colors.length) delete line.colors;
+  if (!line.colour_note) delete line.colour_note;
   const existing = cart.find((l) => cartLineKey(l) === cartLineKey(line));
   if (existing) {
     existing.qty += units;
@@ -684,6 +713,36 @@ function cartTotal(cart) {
   return Math.round(total * 100) / 100;
 }
 
+/* Cart totals with the checkout rules applied (delivery fee, tax): the one
+   place the cart drawer, the checkout summary and the saved order get their
+   numbers. Without js/checkout-rules.js, or with no rules set, it is just
+   the items total. See js/pricing.js and docs/checkout-rules.md. */
+function cartTotals(cart) {
+  if (window.AuraCheckout) {
+    try { return window.AuraCheckout.totals(cart); } catch (e) { /* fall back to the plain total */ }
+  }
+  const sub = cartTotal(cart);
+  return { subtotal: sub, deliveryFee: 0, taxAmount: 0, total: sub, taxIncluded: false, taxMode: "none", taxRate: 0, area: null, feeFree: false, taxName: "Tax", feePending: false, hasRules: false };
+}
+
+/* The extra lines under the items total: delivery, tax, final total.
+   Empty when no rule applies, so an unconfigured shop sees what it always
+   did. `pendingText` is what the delivery line says before a postal code. */
+function cartTotalsRows(t, pendingText) {
+  if (!t.hasRules) return [];
+  const money = window.AuraPricing.formatMoney;
+  const rows = [];
+  if (t.area && (t.feeFree || t.deliveryFee > 0)) {
+    rows.push({ label: `Delivery to ${t.area.fsa}`, value: t.feeFree ? "Free" : money(t.deliveryFee) });
+  } else if (t.feePending) {
+    rows.push({ label: "Delivery", value: pendingText, muted: true });
+  }
+  if (t.taxMode === "added" && t.taxAmount > 0) rows.push({ label: t.taxName, value: money(t.taxAmount) });
+  rows.push({ label: "Total", value: money(t.total), total: true });
+  if (t.taxIncluded) rows.push({ label: `Includes ${t.taxName}`, value: money(t.taxAmount), muted: true });
+  return rows;
+}
+
 function cartCount(cart) {
   return cart.reduce((sum, line) => sum + line.qty, 0);
 }
@@ -721,6 +780,7 @@ function renderCartDrawer() {
           <h4>${escapeHtml(line.name)}</h4>
           <div class="cart-line-collection">${escapeHtml(collectionLabel(line.collection))}</div>
           ${cartLineOptionsText(line) ? `<div class="cart-line-options">${escapeHtml(cartLineOptionsText(line))}</div>` : ""}
+          ${window.AuraColours ? AuraColours.lineColoursHtml(line) : ""}
           <div class="cart-line-row">
             <div class="qty-control">
               <button type="button" class="qty-minus" aria-label="Decrease quantity">${ICONS.minus}</button>
@@ -755,8 +815,28 @@ function renderCartDrawer() {
     });
   }
 
-  if (subtotalEl) subtotalEl.textContent = formatPrice(cartTotal(cart));
+  const totals = cartTotals(cart);
+  const extraRows = cart.length ? cartTotalsRows(totals, "Added at checkout") : [];
+  if (subtotalEl) subtotalEl.textContent = extraRows.length ? window.AuraPricing.formatMoney(totals.subtotal) : formatPrice(cartTotal(cart));
+  renderCartTotalsExtra(subtotalEl, extraRows);
   updateCartBadge();
+}
+
+/* Delivery / tax / total lines under the drawer's Subtotal. The container
+   is created here so the 11 page templates need no change. */
+function renderCartTotalsExtra(subtotalEl, rows) {
+  const subtotalRow = subtotalEl && subtotalEl.closest(".drawer-subtotal");
+  if (!subtotalRow) return;
+  let box = document.getElementById("cartTotalsExtra");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "cartTotalsExtra";
+    box.className = "drawer-totals";
+    box.setAttribute("aria-live", "polite");
+    subtotalRow.insertAdjacentElement("afterend", box);
+  }
+  box.hidden = !rows.length;
+  box.innerHTML = rows.map((r) => `<div class="drawer-totals-row${r.total ? " is-total" : ""}${r.muted ? " is-muted" : ""}"><span>${escapeHtml(r.label)}</span><span>${escapeHtml(r.value)}</span></div>`).join("");
 }
 
 /* Cached id -> item lookup, rebuilt whenever window.COLLECTIONS is a
@@ -874,6 +954,7 @@ function initCartUI() {
   const checkoutBtn = document.getElementById("checkoutBtn");
 
   function openCart(trigger) {
+    if (window.AuraCheckout) window.AuraCheckout.ensureLoaded(true); // tax / delivery fee rules
     drawer.classList.add("open");
     scrim.classList.add("visible");
     document.body.style.overflow = "hidden";
@@ -923,19 +1004,100 @@ function attachOrderRef(payload) {
   crypto.getRandomValues(bytes);
   const ref = "AUR-" + Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
   payload.summary = `Ref: ${ref}\n${payload.summary || ""}`;
+  payload.public_token = newOrderToken();
   return ref;
+}
+
+/* ----- Customer order link (order.html?t=<token>) -----
+   The browser makes the token and sends it with the order; the database
+   only ever hands the order back to whoever holds it (see
+   supabase-migrations/100-order-link.sql). Kept in this browser too, so
+   the customer can find their order again ("My order" in the footer). */
+const ORDER_LINK_STORAGE_KEY = "aura-last-order";
+const ORDER_TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function newOrderToken() {
+  try {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  } catch (e) {
+    return "";
+  }
+}
+
+function orderLinkUrl(token) {
+  return new URL(`order.html?t=${encodeURIComponent(token)}`, location.href).href;
+}
+
+function storedOrderLink() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(ORDER_LINK_STORAGE_KEY) || "null");
+    return saved && ORDER_TOKEN_RE.test(saved.t || "") ? saved : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* Success view: adds "Track your order" with the link and a Copy button
+   under the order reference, and remembers the link. Does nothing without
+   a token (the database didn't have the column, so the order went in
+   without one). */
+function showOrderLink(token, ref, afterEl) {
+  if (!afterEl || !ORDER_TOKEN_RE.test(token || "")) return;
+  try { localStorage.setItem(ORDER_LINK_STORAGE_KEY, JSON.stringify({ t: token, ref, at: Date.now() })); } catch (e) { /* private mode */ }
+  const url = orderLinkUrl(token);
+  let box = afterEl.parentNode.querySelector(".order-link-box");
+  if (!box) {
+    box = document.createElement("div");
+    box.className = "order-link-box";
+    afterEl.insertAdjacentElement("afterend", box);
+  }
+  box.innerHTML = `<p class="order-link-title">Track your order</p>
+    <p class="order-link-note">Save this link to check your order status, items and balance any time.</p>
+    <a class="order-link-url" href="${escapeHtml(url)}"></a>
+    <button type="button" class="btn btn-outline order-link-copy">Copy link</button>`;
+  box.querySelector(".order-link-url").textContent = url;
+  box.querySelector(".order-link-copy").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    let copied = false;
+    try { await navigator.clipboard.writeText(url); copied = true; } catch (err) { /* fall through */ }
+    btn.textContent = copied ? "Link copied" : "Press and hold the link to copy it";
+  });
+  initMyOrderLink();
+}
+
+/* Footer "My order" link, only when this browser has placed an order. */
+function initMyOrderLink() {
+  const saved = storedOrderLink();
+  if (!saved || document.querySelector(".footer-my-order")) return;
+  const anchor = document.querySelector('.footer-links a[href="about.html"]');
+  if (!anchor || !anchor.parentNode || !anchor.parentNode.parentNode) return;
+  const li = document.createElement("li");
+  li.className = "footer-my-order";
+  const a = document.createElement("a");
+  a.href = orderLinkUrl(saved.t);
+  a.textContent = "My order";
+  li.appendChild(a);
+  anchor.parentNode.parentNode.appendChild(li);
 }
 
 function buildOrderPayload(form) {
   const cart = getCart();
-  const summary = cart.map((l) => `${l.qty} x ${cartLineLabel(l)} (${collectionLabel(l.collection)}) - ${formatPrice(l.price * l.qty)}`).join("\n");
+  // Items, then the checkout rules (delivery fee, tax) in that order.
+  const totals = cartTotals(cart);
+  const ruleLines = cartTotalsRows(totals, "").filter((r) => r.label !== "Delivery").map((r) => `${r.label}: ${r.value}`);
+  const summary = cart.map((l) => `${l.qty} x ${cartLineLabel(l)} (${collectionLabel(l.collection)}) - ${formatPrice(l.price * l.qty)}`).concat(ruleLines).join("\n");
   // The postal code has its own field (delivery-area check) but the orders
   // table only has `address` — append it there unless it's already in it.
   const street = form.address.value.trim();
   const postal = form.postal ? form.postal.value.trim().toUpperCase() : "";
   const hasPostal = postal && street.toUpperCase().replace(/\s/g, "").includes(postal.replace(/\s/g, ""));
   const date = form.date.value.trim();
-  return {
+  const payload = {
     kind: "checkout",
     name: form.name.value.trim(),
     phone: form.phone.value.trim(),
@@ -943,14 +1105,26 @@ function buildOrderPayload(form) {
     address: postal && !hasPostal ? `${street}, ${postal}` : street,
     date,
     notes: form.notes.value.trim(),
+    colour_notes: window.AuraColours ? AuraColours.checkoutColourNotes(form) : "",
     summary,
-    total: formatPrice(cartTotal(cart)),
+    total: formatPrice(totals.total),
     // Structured copies for the admin Orders tab (orders v2 columns).
     items: orderItemsFromCart(cart),
-    total_amount: Math.round(cartTotal(cart) * 100) / 100,
+    total_amount: totals.total,
     event_on: isoDateOrNull(date),
     fulfillment: "delivery"
   };
+  // Checkout rules (supabase-migrations/70-checkout-rules.sql): total_amount
+  // above stays the FINAL total; these show how it was made up. Only sent
+  // when a delivery fee, tax or area applies, so a shop that has not turned
+  // the rules on (or run the SQL) never touches the new columns.
+  if (totals.deliveryFee > 0 || totals.taxAmount > 0 || (totals.area && totals.area.fee > 0)) {
+    payload.subtotal = totals.subtotal;
+    payload.delivery_fee = totals.deliveryFee;
+    payload.tax_amount = totals.taxAmount;
+    payload.delivery_area = totals.area ? totals.area.fsa : null;
+  }
+  return payload;
 }
 
 /* 'YYYY-MM-DD' from a date input, or null for anything else. */
@@ -981,6 +1155,8 @@ function orderItemsFromCart(cart) {
     };
     if (line.variant != null && line.variant !== "") keys.variant = line.variant;
     if (Array.isArray(line.addons) && line.addons.length) keys.addons = line.addons;
+    if (Array.isArray(line.colors) && line.colors.length) keys.colors = line.colors;
+    if (line.colour_note) keys.colour_note = String(line.colour_note).slice(0, 300);
     if (typeof image === "string" && image) keys.image_url = image;
     return { full: { ...line, ...keys }, keys };
   });
@@ -1106,6 +1282,9 @@ function orderSubmitErrorMessage(err, fallback) {
   if (message.includes("rate_limited")) {
     return "We've received several orders from you in a short time. Please wait a few minutes, or message us on WhatsApp.";
   }
+  if (message.includes("order_notice_required")) {
+    return "That date is sooner than we can take this order. Please choose a later date, or message us on WhatsApp.";
+  }
   if (message.includes("order_field_too_long")) {
     return "Part of your order is longer than we can accept. Please shorten your notes or details and try again, or message us on WhatsApp.";
   }
@@ -1144,19 +1323,50 @@ async function submitOrder(payload) {
       source: orderTrafficSource()
     };
     Object.assign(row, v2);
+    // Checkout rules columns (supabase-migrations/70-checkout-rules.sql), only
+    // present on the payload when a delivery fee or tax applied. Dropped and
+    // the order resent without them if the database doesn't have them yet.
+    const RULE_COLUMNS = ["subtotal", "delivery_fee", "tax_amount", "delivery_area"];
+    RULE_COLUMNS.forEach((c) => { if (payload[c] !== undefined) row[c] = payload[c]; });
     // Inspiration photo paths (js/order-uploads.js). Only sent when there
     // are some, so orders keep working on a database without the column.
     const photos = Array.isArray(payload.attachments) ? payload.attachments : [];
     if (photos.length) row.attachments = photos;
+    // Customer's overall colour note (supabase-migrations/120-colours.sql).
+    // Only sent when filled in; if the column is missing the note moves into
+    // the summary text instead, so it is never lost.
+    const colourNotes = String(payload.colour_notes || "").trim().slice(0, 500);
+    if (colourNotes) row.colour_notes = colourNotes;
+    // Customer order link token (supabase-migrations/100-order-link.sql).
+    if (payload.public_token) row.public_token = payload.public_token;
     const isV2ColumnError = (err) => {
       const msg = String((err && err.message) || "");
       return Boolean(err) && (err.code === "PGRST204" || err.code === "42703" || /column/i.test(msg))
         && V2_COLUMNS.some((c) => msg.includes(c));
     };
     let { error } = await client.from("orders").insert(row);
-    // At most one retry per problem: missing v2 columns, then photos.
-    for (let attempt = 0; error && attempt < 2; attempt++) {
-      if (V2_COLUMNS.some((c) => c in row) && isV2ColumnError(error)) {
+    const isRuleColumnError = (err) => {
+      const msg = String((err && err.message) || "");
+      return Boolean(err) && (err.code === "PGRST204" || err.code === "42703" || /column/i.test(msg))
+        && RULE_COLUMNS.some((c) => msg.includes(c));
+    };
+    // At most one retry per problem: colour notes, the order link token, the checkout-rules
+    // columns, missing v2 columns, then photos.
+    for (let attempt = 0; error && attempt < 6; attempt++) {
+      if ("colour_notes" in row && /colour_notes/.test(String(error.message || ""))) {
+        console.warn("[Balloons by Tea] Database doesn't have orders.colour_notes yet; keeping the colour note in the summary.");
+        row.summary = `${row.summary || ""}\nColour notes: ${colourNotes.replace(/\s*\n\s*/g, " ")}`;
+        delete row.colour_notes;
+      } else if ("public_token" in row && /public_token/.test(error.message || "")) {
+        // The link column isn't there yet (or the token clashed): send the
+        // order without a link rather than lose it.
+        console.warn("[Balloons by Tea] Database doesn't have order links yet; sending the order without one.");
+        delete row.public_token;
+        payload.public_token = "";
+      } else if (RULE_COLUMNS.some((c) => c in row) && isRuleColumnError(error)) {
+        console.warn("[Balloons by Tea] Database doesn't have the checkout-rules columns yet; sending the order without the delivery/tax breakdown.");
+        RULE_COLUMNS.forEach((c) => { delete row[c]; });
+      } else if (V2_COLUMNS.some((c) => c in row) && isV2ColumnError(error)) {
         console.warn("[Balloons by Tea] Database doesn't have the orders v2 columns yet; sending the order the old way.");
         V2_COLUMNS.forEach((c) => { delete row[c]; });
       } else if (row.attachments && /attachments/.test(error.message || "")) {
@@ -1196,15 +1406,29 @@ function renderOrderSummary() {
   const el = document.getElementById("orderSummaryRows");
   if (!el) return;
   const cart = getCart();
+  const totals = cartTotals(cart);
+  const rows = cartTotalsRows(totals, "Enter your postal code below");
+  const money = rows.length ? window.AuraPricing.formatMoney : formatPrice;
+  const row = (label, value, cls) => `<div class="order-summary-row${cls ? " " + cls : ""}"><span>${escapeHtml(label)}</span><span>${escapeHtml(value)}</span></div>`;
   el.innerHTML = cart.map((l) => `
-    <div class="order-summary-row"><span>${l.qty} x ${escapeHtml(cartLineLabel(l))}</span><span>${formatPrice(l.price * l.qty)}</span></div>
-  `).join("") + `<div class="order-summary-row total"><span>Total</span><span>${formatPrice(cartTotal(cart))}</span></div>`;
+    <div class="order-summary-row"><span>${l.qty} x ${escapeHtml(cartLineLabel(l, true))}${window.AuraColours ? AuraColours.lineColoursHtml(l) : ""}</span><span>${money(l.price * l.qty)}</span></div>
+  `).join("") + (rows.length
+    ? row("Subtotal", money(totals.subtotal), "is-subtotal") + rows.map((r) => row(r.label, r.value, r.total ? "total" : (r.muted ? "is-muted" : ""))).join("")
+    : `<div class="order-summary-row total"><span>Total</span><span>${formatPrice(cartTotal(cart))}</span></div>`);
 }
+
+// Delivery area picked or settings loaded (js/checkout-rules.js): redraw the totals.
+window.addEventListener("aura-rules-changed", () => {
+  renderCartDrawer();
+  renderOrderSummary();
+});
 
 function openCheckoutModal(trigger) {
   const modal = document.getElementById("checkoutModal");
   const scrim = document.getElementById("scrim");
+  if (window.AuraCheckout) window.AuraCheckout.ensureLoaded(true);
   renderOrderSummary();
+  if (window.AuraColours) AuraColours.syncCheckoutField();
   showCheckoutStep("form");
   modal.classList.add("open");
   scrim.classList.add("visible");
@@ -1344,6 +1568,7 @@ function initCheckoutForm() {
     try {
       await submitOrder(payload);
       document.getElementById("orderRef").textContent = ref;
+      showOrderLink(payload.public_token, ref, document.getElementById("orderRef"));
       trackEvent("checkout_submitted", { cartTotal: payload.total });
       saveCart([]);
       renderCartDrawer();
@@ -1362,85 +1587,9 @@ function initCheckoutForm() {
 }
 
 /* ==========================================================================
-   Review carousel (homepage) — one review at a time, prev/next + dots,
-   gentle auto-advance. Placeholder reviews — swap in real ones any time.
+   Review carousel (homepage): lives in js/reviews.js. Only real, published
+   reviews are ever shown; the section stays hidden when there are none.
    ========================================================================== */
-const REVIEWS = [
-  { name: "Sarah M.", rating: 5, text: "Absolutely stunning balloon arch for our anniversary! Every guest was asking who did it.", tag: "Anniversary Collection" },
-  { name: "James T.", rating: 5, text: "Ordered a custom balloon set for my son's birthday and it exceeded expectations.", tag: "Birthday Collection" },
-  { name: "Priya K.", rating: 5, text: "The kids loved their balloon bouquet! Great quality and fast delivery.", tag: "Kids Collection" },
-  { name: "David L.", rating: 4, text: "Professional service for our corporate event. The backdrop was a huge hit with clients.", tag: "Other Occasions" },
-  { name: "Megan R.", rating: 5, text: "Beautiful arrangement, exactly what we asked for. Will definitely order again!", tag: "Anniversary Collection" },
-  { name: "Alex W.", rating: 5, text: "Quick response on WhatsApp and the custom order process was so easy from start to finish.", tag: "Custom Order" }
-];
-
-function reviewStarSVG(filled) {
-  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="${filled ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.5"><path d="M12 2.5l2.9 6.1 6.6.9-4.8 4.7 1.1 6.6L12 17.6l-5.8 3.2 1.1-6.6-4.8-4.7 6.6-.9z" stroke-linejoin="round"/></svg>`;
-}
-
-let reviewIndex = 0;
-let reviewAutoTimer = null;
-
-function renderReview(index) {
-  const track = document.getElementById("reviewTrack");
-  if (!track) return;
-  const r = REVIEWS[index];
-  track.innerHTML = `
-    <p class="review-text">"${escapeHtml(r.text)}"</p>
-    <p class="review-author">${escapeHtml(r.name)}</p>
-    <p class="review-tag">${escapeHtml(r.tag)}</p>
-  `;
-  document.querySelectorAll(".carousel-dot").forEach((dot, i) => {
-    dot.classList.toggle("active", i === index);
-    dot.setAttribute("aria-current", i === index ? "true" : "false");
-  });
-}
-
-function goToReview(index) {
-  reviewIndex = (index + REVIEWS.length) % REVIEWS.length;
-  renderReview(reviewIndex);
-}
-
-function resetReviewAutoAdvance() {
-  clearInterval(reviewAutoTimer);
-  reviewAutoTimer = setInterval(() => goToReview(reviewIndex + 1), 6000);
-}
-
-async function initReviewCarousel() {
-  const track = document.getElementById("reviewTrack");
-  if (!track) return;
-
-  if (typeof fetchGoogleReviews === "function") {
-    const liveReviews = await fetchGoogleReviews();
-    if (liveReviews && liveReviews.length) {
-      REVIEWS.length = 0;
-      REVIEWS.push(...liveReviews);
-      const attribution = document.getElementById("reviewsAttribution");
-      if (attribution) attribution.hidden = false;
-    }
-  }
-
-  const dotsWrap = document.getElementById("reviewDots");
-  dotsWrap.innerHTML = REVIEWS.map((_, i) => `<button type="button" class="carousel-dot" aria-label="Go to review ${i + 1}"></button>`).join("");
-  dotsWrap.querySelectorAll(".carousel-dot").forEach((dot, i) => {
-    dot.addEventListener("click", () => {
-      goToReview(i);
-      resetReviewAutoAdvance();
-    });
-  });
-
-  document.getElementById("reviewPrev").addEventListener("click", () => {
-    goToReview(reviewIndex - 1);
-    resetReviewAutoAdvance();
-  });
-  document.getElementById("reviewNext").addEventListener("click", () => {
-    goToReview(reviewIndex + 1);
-    resetReviewAutoAdvance();
-  });
-
-  renderReview(0);
-  resetReviewAutoAdvance();
-}
 
 /* ==========================================================================
    Custom order form (custom-order.html) — reuses the same submitOrder()
@@ -1544,6 +1693,7 @@ function initCustomOrderForm() {
     try {
       await submitOrder(payload);
       document.getElementById("customOrderRef").textContent = ref;
+      showOrderLink(payload.public_token, ref, document.getElementById("customOrderRef"));
       trackEvent("custom_order_submitted");
       if (window.OrderUploads) window.OrderUploads.onSubmitted(payload.attachments);
       document.getElementById("customOrderFormWrap").hidden = true;
@@ -1676,8 +1826,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   })();
   const siteContentPromise = typeof loadSiteContent === "function" ? loadSiteContent() : Promise.resolve(false);
-  const layoutOverridesPromise = typeof loadLayoutOverrides === "function" ? loadLayoutOverrides() : Promise.resolve(false);
-  const reviewCarouselPromise = initReviewCarousel();
+  // Saved website changes go on as soon as they arrive, so a replaced photo
+  // or headline does not wait for the product list. Applied again below.
+  const layoutOverridesPromise = typeof loadLayoutOverrides === "function"
+    ? loadLayoutOverrides().then((loaded) => { applyLayoutOverrides(); return loaded; })
+    : Promise.resolve(false);
+  const reviewCarouselPromise = typeof initReviewCarousel === "function" ? initReviewCarousel(siteContentPromise) : Promise.resolve();
 
   await catalogLoadPromise;
   await siteContentPromise;
@@ -1686,6 +1840,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderNav();
   initNav();
   renderFooterContactAndCategories();
+  initMyOrderLink();
   renderHero();
   renderAboutContent();
   renderShopGrid();
@@ -1699,10 +1854,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   initAddressLocation();
   initCustomOrderForm();
   if (typeof applyLayoutOverrides === "function") applyLayoutOverrides();
-  if (typeof initEditMode === "function") initEditMode();
   // Product detail hook (js/product-detail.js): open a ?product= deep link
   // now that the catalog has loaded and the grids are rendered.
   if (typeof initProductDetail === "function") initProductDetail();
   await reviewCarouselPromise;
   updateCartBadge();
+  // The admin's page editor waits for this before it reads the page.
+  document.documentElement.dataset.siteReady = "1";
 });

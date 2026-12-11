@@ -1,5 +1,7 @@
 # Products & catalog (admin)
 
+> **Note:** this was written for the previous admin page. Screens it mentions may be gone; the current ones are in [admin.md](admin.md). The database parts still apply.
+
 Everything here lives on the **Products** and **Trash** tabs (Catalog group).
 
 ## One-time setup

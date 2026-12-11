@@ -1,11 +1,14 @@
 /*
-  Runtime application of saved layout overrides (section spacing, text
-  size, product-card scale, hidden/locked flags) — the "read" half of the
-  live visual edit mode. js/edit-mode.js is the "write" half (the admin-
-  only UI that creates these rows). Mirrors js/site-content.js's pattern
-  exactly: fetch once, apply to [data-edit-key] elements, no-op entirely
-  if Supabase isn't configured or nothing's been saved yet, so a page
-  with zero override rows renders identically to how it always has.
+  Shows the website changes saved from the admin: words, photos, hidden
+  parts, and older size / colour / position changes. This is the "read" half
+  only; the "write" half is js/page-editor.js, which only admin.html loads.
+  Fetched once, applied to [data-edit-key] elements, and does nothing if
+  Supabase isn't configured or nothing has been saved, so a page with no
+  saved rows renders exactly as written.
+
+  Rows are keyed (page, element_key, property). Page "*" holds changes to
+  shared parts (header, footer, logo) and beats a page's own row for the
+  same element and property.
 */
 
 let LAYOUT_OVERRIDES = {};
@@ -30,21 +33,26 @@ function currentLayoutPage() {
   return document.body.dataset.page || "";
 }
 
+/* {element_key: {property: value}} with the shared ("*") rows on top. */
+function mergeLayoutRows(rows) {
+  const map = {};
+  const add = (row) => {
+    if (!map[row.element_key]) map[row.element_key] = {};
+    map[row.element_key][row.property] = row.value;
+  };
+  rows.filter((r) => r.page !== "*").forEach(add);
+  rows.filter((r) => r.page === "*").forEach(add);
+  return map;
+}
+
 async function loadLayoutOverrides() {
   const client = typeof getSupabaseClient === "function" ? getSupabaseClient() : null;
   if (!client) return false;
 
-  const page = currentLayoutPage();
   try {
-    const { data, error } = await client.from("layout_overrides").select("*").eq("page", page);
+    const { data, error } = await client.from("layout_overrides").select("*").in("page", ["*", currentLayoutPage()]);
     if (error) throw error;
-
-    const map = {};
-    (data || []).forEach((row) => {
-      if (!map[row.element_key]) map[row.element_key] = {};
-      map[row.element_key][row.property] = row.value;
-    });
-    LAYOUT_OVERRIDES = map;
+    LAYOUT_OVERRIDES = mergeLayoutRows(data || []);
     return true;
   } catch (err) {
     console.warn("[Balloons by Tea] Could not load layout overrides.", err);
@@ -52,24 +60,11 @@ async function loadLayoutOverrides() {
   }
 }
 
+/* Safe to run more than once: app.js applies as soon as the rows arrive and
+   again after the lists are drawn. */
 function applyLayoutOverrides() {
   document.querySelectorAll("[data-edit-key]").forEach((el) => {
-    const key = el.dataset.editKey;
-    if (!key) return;
-
-    /* Snapshot the text every heading/subtext element starts with, once,
-       before any text override is ever applied — this is what "no
-       override" (or a cleared one) reverts to. It has to be captured
-       here rather than hardcoded in the HTML, because by the time this
-       runs, site-content rendering (renderHero(), category titles from
-       `collections`, etc.) may have already replaced the original markup
-       text with admin-settings-driven text — that's the real "original"
-       a revert should restore, not the raw HTML string. */
-    if ((el.tagName === "H1" || el.classList.contains("hero-sub")) && el.dataset.originalText === undefined) {
-      el.dataset.originalText = el.textContent;
-    }
-
-    const overrides = LAYOUT_OVERRIDES[key];
+    const overrides = LAYOUT_OVERRIDES[el.dataset.editKey];
     if (!overrides) return;
 
     if (overrides.hidden === "true") {
@@ -77,6 +72,11 @@ function applyLayoutOverrides() {
       return;
     }
     if (overrides.text != null) el.textContent = overrides.text;
+    if (overrides.image && el.tagName === "IMG" && el.getAttribute("src") !== overrides.image) {
+      el.removeAttribute("srcset");
+      el.removeAttribute("sizes");
+      el.src = overrides.image;
+    }
     if (overrides["padding-bottom"]) el.style.paddingBottom = overrides["padding-bottom"];
     if (overrides["font-size"]) el.style.fontSize = overrides["font-size"];
     if (overrides["font-family"]) el.style.fontFamily = overrides["font-family"];
@@ -97,59 +97,4 @@ function applyLayoutOverrides() {
       el.style.transform = parts.join(" ");
     }
   });
-}
-
-/* Single upsert used by edit-mode.js for every kind of override (resize,
-   hide, lock) — one row per (page, element, property), same shape as
-   every other admin write in this project. Every call also logs a
-   before/after row to layout_overrides_history, which is what the edit-
-   mode History panel reads and reverts from. */
-async function logLayoutHistory(elementKey, property, oldValue, newValue) {
-  const client = getSupabaseClient();
-  const page = currentLayoutPage();
-  // History is a nice-to-have audit trail, not a reason to block or fail
-  // the actual save, so a logging error is swallowed rather than thrown.
-  try {
-    await client.from("layout_overrides_history").insert({
-      page, element_key: elementKey, property,
-      old_value: oldValue == null ? null : String(oldValue),
-      new_value: newValue == null ? null : String(newValue)
-    });
-  } catch (err) {
-    console.warn("[Balloons by Tea] Could not log layout history.", err);
-  }
-}
-
-async function saveLayoutOverride(elementKey, property, value) {
-  const client = getSupabaseClient();
-  const page = currentLayoutPage();
-  const oldValue = LAYOUT_OVERRIDES[elementKey] ? LAYOUT_OVERRIDES[elementKey][property] : undefined;
-
-  const { error } = await client
-    .from("layout_overrides")
-    .upsert({ page, element_key: elementKey, property, value: String(value) }, { onConflict: "page,element_key,property" });
-  if (error) throw error;
-
-  if (!LAYOUT_OVERRIDES[elementKey]) LAYOUT_OVERRIDES[elementKey] = {};
-  LAYOUT_OVERRIDES[elementKey][property] = String(value);
-
-  await logLayoutHistory(elementKey, property, oldValue, value);
-}
-
-async function clearLayoutOverride(elementKey, property) {
-  const client = getSupabaseClient();
-  const page = currentLayoutPage();
-  const oldValue = LAYOUT_OVERRIDES[elementKey] ? LAYOUT_OVERRIDES[elementKey][property] : undefined;
-
-  const { error } = await client
-    .from("layout_overrides")
-    .delete()
-    .eq("page", page)
-    .eq("element_key", elementKey)
-    .eq("property", property);
-  if (error) throw error;
-
-  if (LAYOUT_OVERRIDES[elementKey]) delete LAYOUT_OVERRIDES[elementKey][property];
-
-  await logLayoutHistory(elementKey, property, oldValue, null);
 }

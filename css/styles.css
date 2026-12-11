@@ -1740,436 +1740,6 @@ fieldset.field { border: 0; margin: 0 0 var(--space-2); padding: 0; min-width: 0
 }
 .whatsapp-float:hover { transform: scale(1.08); }
 
-/* ==========================================================================
-   Live visual edit mode (admin-only)
-   ========================================================================== */
-.edit-mode-toggle {
-  position: fixed;
-  bottom: 22px;
-  left: 22px;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: var(--color-surface-solid);
-  color: var(--color-fg);
-  border: 1.5px solid var(--nav-pill-border);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: var(--shadow-lift);
-  z-index: 46;
-  cursor: pointer;
-  transition: transform 150ms var(--ease), background 150ms var(--ease), color 150ms var(--ease);
-}
-.edit-mode-toggle:hover { transform: scale(1.08); }
-.edit-mode-toggle.active { background: var(--color-accent); color: #fff; border-color: var(--color-accent); }
-.edit-history-toggle { left: 82px; width: 44px; height: 44px; bottom: 26px; }
-.edit-admin-link { left: 138px; width: 44px; height: 44px; bottom: 26px; }
-.edit-theme-toggle { left: 194px; width: 44px; height: 44px; bottom: 26px; }
-.edit-preview-toggle { left: 250px; width: 44px; height: 44px; bottom: 26px; }
-.edit-layers-toggle { left: 306px; width: 44px; height: 44px; bottom: 26px; }
-.edit-shortcuts-toggle { left: 362px; width: 44px; height: 44px; bottom: 26px; }
-/* Seven buttons at 44px/56px spacing need ~406px — wider than most
-   phones, so the last one was clipped. Tighten the row on small screens
-   so it fits inside 360px. */
-@media (max-width: 480px) {
-  .edit-mode-toggle { left: 12px; bottom: 14px; width: 42px; height: 42px; }
-  .edit-history-toggle,
-  .edit-admin-link,
-  .edit-theme-toggle,
-  .edit-preview-toggle,
-  .edit-layers-toggle,
-  .edit-shortcuts-toggle { width: 38px; height: 38px; bottom: 16px; }
-  .edit-history-toggle { left: 60px; }
-  .edit-admin-link { left: 104px; }
-  .edit-theme-toggle { left: 148px; }
-  .edit-preview-toggle { left: 192px; }
-  .edit-layers-toggle { left: 236px; }
-  .edit-shortcuts-toggle { left: 280px; }
-}
-
-.edit-history-panel {
-  position: fixed;
-  bottom: 84px;
-  left: 22px;
-  width: min(360px, calc(100vw - 44px));
-  max-height: 60vh;
-  background: var(--color-surface-solid);
-  border: 1.5px solid var(--nav-pill-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lift);
-  z-index: 47;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.edit-history-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--color-border);
-  font-family: var(--font-display);
-}
-.edit-history-list { overflow-y: auto; padding: var(--space-2) var(--space-3); }
-.edit-theme-swatches {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-2);
-  padding: var(--space-3);
-}
-.edit-theme-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.85rem;
-  color: var(--color-fg);
-  cursor: pointer;
-}
-.edit-theme-field input[type="color"] {
-  width: 30px; height: 30px;
-  padding: 0;
-  border: 1.5px solid var(--color-border);
-  border-radius: 50%;
-  cursor: pointer;
-  background: none;
-  flex-shrink: 0;
-}
-.edit-theme-field input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
-.edit-theme-field input[type="color"]::-webkit-color-swatch { border: none; border-radius: 50%; }
-.edit-theme-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: var(--space-2) var(--space-3);
-  border-top: 1px solid var(--color-border);
-}
-.edit-theme-actions .edit-save-discard-btn, .edit-theme-actions .edit-save-commit-btn { padding: 7px 14px; }
-.edit-history-empty { color: var(--color-fg-faint); font-size: 0.88rem; text-align: center; padding: var(--space-3) 0; }
-.edit-history-row {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
-  padding: 10px 0;
-  border-bottom: 1px solid var(--color-border);
-}
-.edit-history-row:last-child { border-bottom: none; }
-.edit-history-row-main { min-width: 0; }
-.edit-history-what { font-size: 0.88rem; font-weight: 600; color: var(--color-fg); text-transform: capitalize; }
-.edit-history-when { font-size: 0.76rem; color: var(--color-fg-faint); }
-.edit-history-revert-btn {
-  flex-shrink: 0;
-  font-size: 0.78rem; font-weight: 600;
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border);
-  color: var(--color-fg-soft);
-}
-.edit-history-revert-btn:hover { border-color: var(--color-accent); color: var(--color-accent); }
-
-.edit-layers-list { overflow-y: auto; padding: var(--space-2) var(--space-3); max-height: 50vh; }
-.edit-layers-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: 9px 4px;
-  border-bottom: 1px solid var(--color-border);
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-.edit-layers-row:last-child { border-bottom: none; }
-.edit-layers-row:hover { background: var(--color-accent-tint); }
-.edit-layers-label {
-  font-size: 0.86rem;
-  color: var(--color-fg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.edit-layers-tags { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.edit-layers-lock { color: var(--color-fg-faint); flex-shrink: 0; }
-.edit-layers-type {
-  font-size: 0.68rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--color-fg-soft);
-  background: var(--color-bg-alt);
-  border-radius: var(--radius-pill);
-  padding: 3px 8px;
-  white-space: nowrap;
-}
-
-.edit-shortcuts-list { overflow-y: auto; max-height: 60vh; padding: var(--space-2) var(--space-3) var(--space-3); }
-.edit-shortcuts-note { font-size: 0.78rem; color: var(--color-fg-faint); margin: 0 0 var(--space-2); }
-.edit-shortcuts-group + .edit-shortcuts-group { margin-top: var(--space-3); }
-.edit-shortcuts-group-title {
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--color-fg-soft);
-  margin-bottom: 6px;
-}
-.edit-shortcuts-row {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--color-border);
-}
-.edit-shortcuts-row:last-child { border-bottom: none; }
-.edit-shortcuts-keys { flex-shrink: 0; display: flex; align-items: center; gap: 4px; min-width: 96px; }
-.edit-shortcuts-or { font-size: 0.72rem; color: var(--color-fg-faint); }
-.edit-kbd {
-  font-family: var(--font-body);
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: var(--color-fg);
-  background: var(--color-bg-alt);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: 2px 7px;
-  white-space: nowrap;
-}
-.edit-shortcuts-desc { font-size: 0.82rem; color: var(--color-fg-soft); line-height: 1.4; }
-
-/* Edit-mode handles are positioned against their element, so a statically
-   positioned editable element needs position:relative. Wrapped in :where()
-   so this has ZERO specificity: any element that already declares its own
-   position (the sticky nav, the absolute word-badge headings and hero
-   photo, the fixed WhatsApp button, anything added later) keeps it.
-   Previously this out-ranked those component rules and each one had to be
-   patched back individually — the hero photo dropping into flow and
-   shoving the hero text off-screen was one such miss. */
-:where(body.edit-mode-active [data-edit-key]) { position: relative; }
-body.edit-mode-active [data-edit-key] {
-  outline: 1.5px dashed transparent;
-  transition: outline-color 120ms var(--ease);
-}
-body.edit-mode-active [data-edit-key]:hover { outline-color: var(--color-accent); }
-body.edit-mode-active [data-edit-key].edit-is-locked:hover { outline-color: var(--color-fg-faint); }
-body.edit-mode-active [data-edit-key].edit-is-hidden { opacity: 0.35; }
-body.edit-mode-active [data-edit-key].edit-selected { outline: 2px solid var(--color-accent); outline-offset: -2px; }
-body.edit-mode-active [data-edit-key].edit-text-active {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-  cursor: text;
-}
-body.edit-mode-active [data-edit-key] { cursor: pointer; }
-
-/* Preview mode: a pure visual toggle layered on top of edit-mode-active
-   (it never turns edit-mode-active off) that hides every bit of editing
-   chrome so the admin sees exactly what a visitor would see, with
-   whatever's staged in pendingOverrides still applied underneath — that
-   content isn't touched by anything here, only the chrome around it.
-   #editPreviewToggle is excluded via ID specificity (beats the class
-   selector below regardless of source order) so there's always a way to
-   turn preview back off. */
-body.edit-preview-active .edit-selection-bar,
-body.edit-preview-active .edit-save-bar,
-body.edit-preview-active .edit-history-panel,
-body.edit-preview-active .edit-font-popover,
-body.edit-preview-active .edit-divider-handle,
-body.edit-preview-active .edit-pending-dot,
-body.edit-preview-active #editAlignGuides,
-body.edit-preview-active .edit-mode-toggle {
-  display: none !important;
-}
-body.edit-preview-active #editPreviewToggle {
-  display: flex !important;
-}
-body.edit-preview-active [data-edit-key] {
-  outline: none !important;
-  cursor: default !important;
-}
-/* In edit mode a "hidden" element stays visible but dimmed (so it can be
-   found and unhidden again) — but a real visitor never sees it at all, so
-   preview mode, which exists specifically to show what a visitor would
-   see, switches it to actually hidden instead of just dimmed. */
-body.edit-preview-active [data-edit-key].edit-is-hidden { display: none !important; }
-
-.edit-selection-bar {
-  position: fixed;
-  bottom: 22px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  max-width: min(640px, 92vw);
-  background: var(--color-surface-solid);
-  border: 1.5px solid var(--color-accent);
-  border-radius: var(--radius-pill);
-  padding: 8px 10px;
-  box-shadow: var(--shadow-lift);
-  z-index: 48;
-}
-.edit-selection-count { font-size: 0.82rem; font-weight: 600; color: var(--color-fg); padding: 0 4px; white-space: nowrap; }
-.edit-selection-resize {
-  width: 26px; height: 26px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  color: #fff;
-  display: flex; align-items: center; justify-content: center;
-  cursor: nwse-resize;
-}
-.edit-selection-move {
-  width: 26px; height: 26px;
-  border-radius: 50%;
-  background: var(--color-fg);
-  color: #fff;
-  display: flex; align-items: center; justify-content: center;
-  cursor: move;
-}
-.edit-selection-color {
-  width: 26px; height: 26px;
-  padding: 0;
-  border: 1.5px solid var(--color-border);
-  border-radius: 50%;
-  cursor: pointer;
-  background: none;
-  flex-shrink: 0;
-}
-.edit-selection-color::-webkit-color-swatch-wrapper { padding: 2px; }
-.edit-selection-color::-webkit-color-swatch { border: none; border-radius: 50%; }
-
-.edit-save-bar {
-  position: fixed;
-  top: 18px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: var(--color-surface-solid);
-  border: 1.5px solid var(--color-accent);
-  border-radius: var(--radius-pill);
-  padding: 8px 10px 8px 16px;
-  box-shadow: var(--shadow-lift);
-  z-index: 49;
-}
-.edit-save-count { font-size: 0.82rem; font-weight: 600; color: var(--color-fg); white-space: nowrap; }
-.edit-save-discard-btn, .edit-save-commit-btn {
-  font-size: 0.82rem;
-  font-weight: 600;
-  padding: 7px 14px;
-  border-radius: var(--radius-pill);
-  white-space: nowrap;
-}
-.edit-save-discard-btn {
-  background: transparent;
-  border: 1.5px solid var(--color-border);
-  color: var(--color-fg-soft);
-}
-.edit-save-discard-btn:hover { border-color: var(--color-fg-soft); color: var(--color-fg); }
-.edit-save-commit-btn {
-  background: var(--color-accent);
-  border: 1.5px solid var(--color-accent);
-  color: #fff;
-}
-.edit-save-commit-btn:hover { background: var(--color-accent-hover); }
-.edit-save-commit-btn[disabled] { opacity: 0.6; cursor: not-allowed; }
-
-.edit-icon-btn {
-  width: 26px; height: 26px;
-  border-radius: 50%;
-  border: none;
-  background: var(--color-bg-alt);
-  color: var(--color-fg-soft);
-  display: flex; align-items: center; justify-content: center;
-  cursor: pointer;
-}
-.edit-icon-btn:hover { background: var(--color-accent-tint); color: var(--color-accent); }
-.edit-icon-btn.is-locked { background: var(--color-accent); color: #fff; }
-.edit-icon-btn.remove-btn:hover { background: var(--color-destructive); color: #fff; }
-.edit-icon-btn.font-btn { font-family: var(--font-body); font-size: 0.72rem; font-weight: 700; }
-
-.edit-font-popover {
-  position: absolute;
-  top: 40px;
-  right: 8px;
-  z-index: 42;
-  background: var(--color-surface-solid);
-  border: 1.5px solid var(--nav-pill-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lift);
-  padding: 6px;
-  min-width: 170px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.edit-font-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  font-size: 0.92rem;
-  color: var(--color-fg);
-  text-align: left;
-  cursor: pointer;
-}
-.edit-font-option:hover { background: var(--color-bg-alt); }
-.edit-font-option.is-active { background: var(--color-accent-tint); font-weight: 700; }
-.edit-font-option .edit-font-check { color: var(--color-accent); }
-
-.edit-pending-dot {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  box-shadow: 0 0 0 2px #fff;
-  z-index: 41;
-  pointer-events: none;
-}
-
-/* Figma/Canva-style red snap guides, shown only during an active move
-   drag (see wireGroupMoveHandle in edit-mode.js). */
-#editAlignGuides { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
-.edit-align-guide-h { position: fixed; left: 0; right: 0; border-top: 1.5px dashed #ff3b3b; }
-.edit-align-guide-v { position: fixed; top: 0; bottom: 0; border-left: 1.5px dashed #ff3b3b; }
-
-/* Figma-style rubber-band drag-select box (see the marquee listeners in
-   edit-mode.js). Hidden until a drag actually starts moving. */
-#editMarqueeBox {
-  position: fixed;
-  display: none;
-  background: rgba(255, 107, 107, 0.12);
-  border: 1.5px solid #ff6b6b;
-  z-index: 59;
-  pointer-events: none;
-}
-#editMarqueeBox.active { display: block; }
-.edit-marquee-hover { outline: 2px dashed #ff6b6b; outline-offset: 2px; }
-
-.edit-divider-handle {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 10px;
-  cursor: ns-resize;
-  z-index: 39;
-}
-.edit-divider-handle::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 2px;
-  transform: translateX(-50%);
-  width: 48px;
-  height: 5px;
-  border-radius: var(--radius-pill);
-  background: var(--color-accent);
-  opacity: 0.55;
-}
-.edit-divider-handle:hover::after { opacity: 1; }
 .whatsapp-float svg { width: 30px; height: 30px; }
 
 .toast {
@@ -2827,3 +2397,323 @@ html.pd-lock { overflow: hidden; }
 .pd-addon-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pd-addon-price { color: var(--color-fg-soft); font-weight: 700; white-space: nowrap; }
 .pd-add.is-sold-out { opacity: 0.6; cursor: not-allowed; }
+
+/* ==========================================================================
+   Checkout rules: minimum notice, delivery fee, tax (js/checkout-rules.js)
+   ========================================================================== */
+.product-notice, .pd-notice { margin: 0; font-size: 0.78rem; font-weight: 600; color: var(--color-fg-soft); }
+.product-body .product-notice { margin-top: -2px; margin-bottom: 6px; }
+.pd-notice { margin: -8px 0 var(--space-2); font-size: 0.85rem; }
+.checkout-notice-note { color: var(--color-fg-soft); font-weight: 600; }
+.checkout-notice-note[hidden] { display: none; }
+.drawer-totals { margin-bottom: var(--space-2); }
+.drawer-totals[hidden] { display: none; }
+.drawer-totals-row { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); font-size: 0.9rem; padding: 3px 0; color: var(--color-fg-soft); }
+.drawer-totals-row.is-total { border-top: 1px solid var(--color-border); margin-top: 4px; padding-top: 8px; font-weight: 700; font-size: 1.1rem; color: var(--color-fg); }
+.drawer-totals-row.is-muted, .order-summary-row.is-muted { font-size: 0.8rem; color: var(--color-fg-faint); }
+.order-summary-row.is-subtotal { border-top: 1px solid var(--color-border); margin-top: 4px; }
+
+/* ==========================================================================
+   Balloon colours (js/colours.js): product card strip, colour picker on the
+   product page, swatch dots in the cart and order summary, checkout field.
+   Products without colours render none of this.
+   ========================================================================== */
+.colour-dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border-input);
+  flex-shrink: 0;
+  vertical-align: -2px;
+}
+.product-colours { display: flex; align-items: center; gap: 4px; min-height: 18px; margin: 2px 0 4px; }
+.product-colours .colour-dot { width: 16px; height: 16px; }
+.product-colours-more { font-size: 0.72rem; font-weight: 700; color: var(--color-fg-soft); margin-left: 2px; }
+
+.line-colours { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 6px; font-size: 0.75rem; color: var(--color-fg-soft); }
+.line-colour { display: inline-flex; align-items: center; gap: 5px; overflow-wrap: anywhere; }
+.line-colour-note { flex-basis: 100%; font-style: italic; overflow-wrap: anywhere; }
+.order-summary-row > span:first-child { min-width: 0; }
+.order-summary-row .line-colours { margin: 4px 0 0; }
+
+.pd-colours-required { font-weight: 500; color: var(--color-fg-soft); }
+.pd-colours-count { margin: 0 0 8px; font-size: 0.8rem; color: var(--color-fg-soft); }
+.pd-colours-count.is-full { color: var(--color-fg); font-weight: 600; }
+.pd-colour-list { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.pd-colour {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 72px;
+  min-height: 44px;
+  padding: 4px 2px 6px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+.pd-colour input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.pd-colour-swatch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1.5px solid var(--color-border-input);
+  color: var(--surface);
+  transition: box-shadow 150ms var(--ease), transform 150ms var(--ease);
+}
+.pd-colour-swatch.is-light { color: var(--brown); }
+.pd-colour-swatch .colour-check { opacity: 0; transform: scale(0.6); transition: opacity 150ms var(--ease), transform 150ms var(--ease); }
+.pd-colour:hover .pd-colour-swatch { transform: scale(1.06); }
+.pd-colour:has(input:checked) .pd-colour-swatch { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--color-accent); }
+.pd-colour:has(input:checked) .colour-check { opacity: 1; transform: none; }
+.pd-colour:has(input:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.pd-colour-name { font-size: 0.78rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.pd-colour-finish { font-size: 0.68rem; color: var(--color-fg-soft); text-transform: capitalize; line-height: 1.1; }
+.pd-colour.is-unavailable, .pd-colour.is-capped { cursor: not-allowed; }
+.pd-colour.is-unavailable .pd-colour-swatch { filter: grayscale(0.7); }
+.pd-colour.is-unavailable .pd-colour-swatch::after {
+  content: "";
+  position: absolute;
+  inset: 50% 4px auto;
+  height: 2px;
+  background: var(--brown);
+  transform: rotate(-35deg);
+  border-radius: 1px;
+}
+.pd-colour.is-unavailable .pd-colour-name, .pd-colour.is-capped .pd-colour-name { color: var(--color-fg-soft); }
+.pd-colour.is-capped .pd-colour-swatch { filter: grayscale(0.4); }
+.pd-colour-unavailable { font-size: 0.68rem; font-weight: 700; color: var(--color-fg-soft); }
+.pd-colour-note { margin-top: 10px; }
+.pd-colour-note label { display: block; margin-bottom: 4px; font-size: 0.85rem; font-weight: 600; }
+.pd-colour-note textarea { width: 100%; min-height: 64px; padding: 10px 12px; border: 1.5px solid var(--color-border-input); border-radius: var(--radius-sm); font: inherit; font-size: 0.9rem; resize: vertical; background: var(--surface); color: var(--color-fg); }
+.pd-colours-error { margin: 8px 0 0; font-size: 0.85rem; font-weight: 600; color: var(--color-destructive); }
+.pd-colours-error[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .pd-colour-swatch, .pd-colour-swatch .colour-check { transition: none; }
+  .pd-colour:hover .pd-colour-swatch { transform: none; }
+}
+
+/* ==========================================================================
+   Reviews (js/reviews.js): hidden until there is at least one real review
+   ========================================================================== */
+.section.reviews-pending { display: none; }
+.review-author { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.review-photo { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.review-source { font-weight: 600; color: var(--color-fg-soft); }
+a.review-source { text-decoration: underline; text-underline-offset: 2px; }
+a.review-source:hover { color: var(--color-fg); }
+
+/* ==========================================================================
+   Customer order link: "Track your order" box in the checkout / custom order
+   success view (js/app.js showOrderLink) and the order status page
+   (order.html, js/order-status.js). Everything is prefixed order-link-* /
+   order-* and scoped to .order-page so it cannot touch other pages.
+   ========================================================================== */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Success view box */
+.order-link-box {
+  margin: var(--space-3) auto 0;
+  max-width: 420px;
+  padding: var(--space-2);
+  border: 1.5px dashed var(--color-border-input);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-alt);
+  text-align: center;
+}
+.order-link-title { margin: 0 0 4px; font-weight: 700; color: var(--color-fg); }
+.order-link-note { margin: 0 0 var(--space-1); font-size: 0.88rem; }
+.order-link-url {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.order-link-copy { min-height: 44px; padding: 0 var(--space-3); font-size: 0.9rem; }
+
+/* Order status page */
+.order-page { padding-top: var(--space-4); padding-bottom: var(--space-6); }
+.order-page-inner { max-width: 760px; display: grid; gap: var(--space-2); }
+.order-page .order-card {
+  padding: var(--space-3) var(--space-3);
+  background: var(--color-surface-solid);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+}
+.order-page .order-card-title {
+  margin: 0 0 var(--space-1);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-fg-soft);
+}
+.order-page .order-muted { margin: 0; font-size: 0.92rem; color: var(--color-fg-soft); }
+
+/* Loading skeleton (reuses .skeleton-line from the catalog) */
+.order-skel { display: grid; gap: var(--space-2); }
+.order-skel-title { height: 28px; width: 60%; }
+.order-skel-block { height: 96px; border-radius: var(--radius-lg); }
+
+/* Status card */
+.order-page .order-status-card { border-top: 6px solid var(--color-accent); }
+.order-page .order-stage-cancelled { border-top-color: var(--color-fg-faint); }
+.order-page .order-stage-fulfilled { border-top-color: var(--color-success); }
+.order-page .order-eyebrow { margin: 0 0 4px; font-size: 0.9rem; font-weight: 700; color: var(--color-fg-soft); }
+.order-page .order-headline {
+  margin: 0 0 var(--space-1);
+  font-size: clamp(1.45rem, 4.4vw, 2rem);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--color-fg);
+  outline: none;
+}
+.order-page .order-sub { margin: 0 0 var(--space-2); font-size: 1rem; }
+.order-page .order-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: var(--space-3); }
+.order-page .order-ref-chip,
+.order-page .order-status-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+.order-page .order-ref-chip { background: var(--color-bg-alt); color: var(--color-fg); }
+.order-page .order-status-pill { background: var(--color-accent-tint); border: 1.5px solid var(--color-accent); color: var(--color-fg); }
+.order-page .order-ref-alt { font-size: 0.82rem; color: var(--color-fg-soft); }
+.order-page .order-updated { margin: var(--space-2) 0 0; font-size: 0.82rem; color: var(--color-fg-faint); }
+
+/* Timeline: vertical on phones, a row from 640px */
+.order-page .order-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.order-page .order-step { position: relative; display: flex; align-items: flex-start; gap: 12px; padding-bottom: 18px; }
+.order-page .order-step:last-child { padding-bottom: 0; }
+.order-page .order-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 24px;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-border-input);
+}
+.order-page .order-step.is-done:not(:last-child)::before { background: var(--color-accent); }
+.order-page .order-step-dot {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 2px solid var(--color-border-input);
+  background: var(--color-surface-solid);
+}
+.order-page .is-done .order-step-dot { background: var(--color-accent); border-color: var(--color-accent); }
+.order-page .is-done .order-step-dot::after {
+  content: "";
+  display: block;
+  width: 6px;
+  height: 11px;
+  margin: 2px 0 0 6px;
+  border: solid var(--brown);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.order-page .is-current .order-step-dot {
+  background: var(--color-accent);
+  border-color: var(--brown);
+  box-shadow: 0 0 0 4px var(--color-accent-tint);
+}
+.order-page .order-step-text { display: flex; flex-direction: column; font-size: 0.95rem; font-weight: 600; color: var(--color-fg); }
+.order-page .is-todo .order-step-text { color: var(--color-fg-faint); font-weight: 500; }
+.order-page .is-current .order-step-text { font-weight: 700; }
+.order-page .order-step-date { font-size: 0.8rem; font-weight: 500; color: var(--color-fg-soft); }
+@media (min-width: 640px) {
+  .order-page .order-steps { grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .order-page .order-step { flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 8px 0 0; }
+  .order-page .order-step:not(:last-child)::before { left: 26px; right: 4px; top: 11px; bottom: auto; width: auto; height: 2px; }
+}
+
+/* Facts (event) */
+.order-page .order-facts { margin: 0; display: grid; gap: 10px; }
+.order-page .order-facts > div { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.order-page .order-facts dt { flex: 0 0 64px; font-size: 0.9rem; font-weight: 700; color: var(--color-fg-soft); }
+.order-page .order-facts dd { margin: 0; flex: 1 1 160px; font-size: 1rem; font-weight: 600; color: var(--color-fg); }
+.order-page .order-cal-btn { margin-top: var(--space-2); min-height: 44px; }
+
+/* Items */
+.order-page .order-items { list-style: none; margin: 0; padding: 0; }
+.order-page .order-item { display: flex; justify-content: space-between; gap: var(--space-2); padding: 12px 0; border-bottom: 1px solid var(--color-border); }
+.order-page .order-item:first-child { padding-top: 0; }
+.order-page .order-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.order-page .order-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.order-page .order-item-name { font-weight: 700; color: var(--color-fg); overflow-wrap: anywhere; }
+.order-page .order-item-opt { font-size: 0.88rem; color: var(--color-fg-soft); overflow-wrap: anywhere; }
+.order-page .order-item-price { font-weight: 700; color: var(--color-fg); white-space: nowrap; }
+.order-page .order-colour-notes { margin-top: var(--space-1); }
+
+/* Money */
+.order-page .order-money { margin: 0; display: grid; gap: 8px; }
+.order-page .order-money > div { display: flex; justify-content: space-between; gap: var(--space-2); font-size: 0.98rem; }
+.order-page .order-money dt { color: var(--color-fg-soft); font-weight: 600; }
+.order-page .order-money dd { margin: 0; font-weight: 700; color: var(--color-fg); }
+.order-page .order-money .is-total { padding-top: 10px; border-top: 1.5px solid var(--color-border); font-size: 1.1rem; }
+.order-page .order-money .is-total dt { color: var(--color-fg); }
+.order-page .order-money .is-balance { padding: 10px 12px; margin-top: 4px; border-radius: var(--radius-sm); background: var(--color-accent-tint); }
+.order-page .order-money .is-balance dt { color: var(--color-fg); }
+
+/* How to pay */
+.order-page .order-pay { border-color: var(--color-accent); }
+.order-page .order-pay-due { margin: 0 0 var(--space-2); font-size: 1.05rem; color: var(--color-fg); }
+.order-page .order-copy-row { display: grid; grid-template-columns: 1fr auto; gap: 4px var(--space-2); align-items: center; padding: 12px; margin-bottom: 10px; border-radius: var(--radius-md); background: var(--color-bg-alt); }
+.order-page .order-copy-label { grid-column: 1 / -1; font-size: 0.82rem; font-weight: 700; color: var(--color-fg-soft); }
+.order-page .order-copy-value { font-size: 1.02rem; font-weight: 700; color: var(--color-fg); overflow-wrap: anywhere; user-select: all; }
+.order-page .order-copy-btn { min-height: 44px; }
+.order-page .order-pay-note { white-space: pre-line; margin: var(--space-1) 0 0; font-size: 0.95rem; }
+.order-page [data-copy-status]:empty { display: none; }
+.order-page [data-copy-status] { margin-top: var(--space-1); }
+
+/* Help / actions */
+.order-page .order-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: var(--space-2); }
+.order-page .order-actions .btn { min-height: 48px; padding: 0 var(--space-3); }
+.order-page .order-private-note { margin-top: var(--space-2); font-size: 0.82rem; color: var(--color-fg-faint); }
+.order-page .order-state { text-align: center; padding: var(--space-5) var(--space-3); }
+.order-page .order-state .order-actions { justify-content: center; }
+.order-copy-scratch { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0; }
+@media (max-width: 480px) {
+  .order-page .order-card { padding: var(--space-2); }
+  .order-page .order-actions .btn { flex: 1 1 100%; }
+  .order-page .order-copy-row { grid-template-columns: 1fr; }
+  .order-page .order-copy-btn { width: 100%; }
+}
+
+@media print {
+  .nav, .footer, .scrim, .cart-drawer, .modal, .whatsapp-float, .collection-hero,
+  .order-page .order-actions, .order-page .order-cal-btn, .order-page .order-copy-btn, .order-page .order-private-note { display: none !important; }
+  body { background: #fff; }
+  .order-page { padding: 0; }
+  .order-page .order-card { box-shadow: none; break-inside: avoid; }
+}

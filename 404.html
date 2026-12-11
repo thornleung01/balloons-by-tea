@@ -44,12 +44,12 @@
 </head>
 <body data-page="404">
 
-<nav class="nav" data-edit-key="nav">
+<nav class="nav" data-edit-key="nav" data-edit-type="section" data-edit-shared>
   <div class="container nav-row">
     <a href="index.html" class="brand">
-      <img src="images/logo.webp" width="432" height="400" alt="Balloons by Tea" class="brand-logo" data-edit-key="nav-logo" data-edit-type="block"/>
+      <img src="images/logo.webp" width="432" height="400" alt="Balloons by Tea" class="brand-logo" data-edit-key="nav-logo" data-edit-type="image" data-edit-shared/>
     </a>
-    <ul class="nav-links" id="navLinks">
+    <ul class="nav-links" id="navLinks" data-edit-list="menu">
       <li><a href="index.html" data-page="home" aria-label="Home"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 11 12 4l8 7v1.2l-8-6.6-8 6.6z" fill="var(--coral)" stroke="var(--brown)" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 10.6V20a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-9.4" fill="#fff" stroke="var(--brown)" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 14.6a1.8 1.8 0 0 1 3.3-1c.5.8.2 1.8-.9 2.6L12 18l-2.4-1.8c-1.1-.8-1.4-1.8-.9-2.6a1.8 1.8 0 0 1 3.3 1z" fill="var(--coral)" stroke="var(--brown)" stroke-width="1" stroke-linejoin="round"/></svg><span>Home</span></a></li>
       <li class="nav-divider" aria-hidden="true"></li>
       <li><a href="all-products.html" data-page="shop" aria-label="Shop"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4" y="10" width="16" height="10.5" rx="1.2" fill="#fff" stroke="var(--brown)" stroke-width="1.6"/><rect x="10.7" y="10" width="2.6" height="10.5" fill="var(--coral)"/><path d="M4 14.2h16" stroke="var(--brown)" stroke-width="1"/><path d="M12 10c-1.8 0-3.4-1-3.4-2.5C8.6 6.2 10 5.8 12 7.5c2-1.7 3.4-1.3 3.4.1C15.4 9 13.8 10 12 10z" fill="var(--coral)" stroke="var(--brown)" stroke-width="1.3" stroke-linejoin="round"/></svg><span>Shop</span></a></li>
@@ -63,7 +63,7 @@
     <button type="button" class="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="navLinks">
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke-linecap="round"/></svg>
     </button>
-    <button type="button" class="cart-btn" aria-label="Open cart" data-edit-key="cart-btn" data-edit-type="block">
+    <button type="button" class="cart-btn" aria-label="Open cart" data-edit-key="cart-btn" data-edit-type="block" data-edit-fixed>
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h7.6a2 2 0 0 0 2-1.6L20 8H6" fill="none" stroke="var(--brown)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.8 10.2a1.5 1.5 0 0 1 2.9-.6c.2-.4.7-.6 1.1-.6.9 0 1.6.7 1.6 1.5 0 1.2-1.6 2-2.9 2.9-1.3-.9-2.9-1.7-2.7-3.2z" fill="var(--coral)" stroke="var(--brown)" stroke-width="0.9" stroke-linejoin="round"/><circle cx="9" cy="20" r="1.4" fill="var(--brown)" stroke="none"/><circle cx="17" cy="20" r="1.4" fill="var(--brown)" stroke="none"/></svg>
       <span>Cart</span>
       <span class="cart-count" hidden>0</span>
@@ -75,14 +75,14 @@
 
 <section class="error-page">
   <div class="container error-page-inner">
-    <img src="images/error-404.webp" width="1050" height="591" alt="Two kawaii characters surrounded by balloons searching for a missing page, with a big 404 and the words page not found" class="error-page-art" data-edit-key="error-404-art" data-edit-type="block"/>
-    <h1 data-edit-key="error-404-heading">Oops! This page floated away.</h1>
+    <img src="images/error-404.webp" width="1050" height="591" alt="Two kawaii characters surrounded by balloons searching for a missing page, with a big 404 and the words page not found" class="error-page-art" data-edit-key="error-404-art" data-edit-type="image"/>
+    <h1 data-edit-key="error-404-heading" data-edit-type="text">Oops! This page floated away.</h1>
     <p data-edit-key="error-404-message" data-edit-type="text">We couldn't find the page you were looking for. It might have been moved, renamed, or never existed.</p>
     <div class="error-page-actions">
-      <a href="index.html" class="btn btn-primary" id="error404HomeLink" data-edit-key="error-404-home-link" data-edit-type="block">Back to Home</a>
-      <a href="all-products.html" class="btn btn-outline" data-edit-key="error-404-shop-link" data-edit-type="block">Shop Balloons</a>
+      <a href="index.html" class="btn btn-primary" id="error404HomeLink" data-edit-key="error-404-home-link" data-edit-type="text">Back to Home</a>
+      <a href="all-products.html" class="btn btn-outline" data-edit-key="error-404-shop-link" data-edit-type="text">Shop Balloons</a>
     </div>
-    <p class="error-page-redirect">Taking you home in <span id="error404Countdown">8</span>s&hellip;</p>
+    <p class="error-page-redirect" data-edit-fixed>Taking you home in <span id="error404Countdown">8</span>s&hellip;</p>
   </div>
 </section>
 
@@ -93,12 +93,12 @@
     <div class="footer-grid">
       <div>
         <div class="brand footer-brand" style="margin-bottom:12px;">
-          <img src="images/logo.webp" width="432" height="400" alt="Balloons by Tea" class="brand-logo footer-logo" loading="lazy" decoding="async"/>
+          <img src="images/logo.webp" width="432" height="400" alt="Balloons by Tea" class="brand-logo footer-logo" loading="lazy" decoding="async" data-edit-key="footer-logo" data-edit-type="image" data-edit-shared/>
         </div>
       </div>
       <div>
-        <h4>Categories</h4>
-        <ul class="footer-links" id="footerCategoriesList">
+        <h4 data-edit-key="footer-heading-categories" data-edit-type="text" data-edit-shared>Categories</h4>
+        <ul class="footer-links" id="footerCategoriesList" data-edit-list="categories">
           <li><a href="all-products.html">All Products</a></li>
           <li><a href="anniversary.html">Anniversary</a></li>
           <li><a href="birthday.html">Birthday</a></li>
@@ -107,18 +107,18 @@
         </ul>
       </div>
       <div>
-        <h4>Get in touch</h4>
-        <ul class="footer-links">
-          <li><a href="about.html">About</a></li>
-          <li><a href="faq.html">FAQ</a></li>
+        <h4 data-edit-key="footer-heading-contact" data-edit-type="text" data-edit-shared>Get in touch</h4>
+        <ul class="footer-links" data-edit-list="contact">
+          <li><a href="about.html" data-edit-key="footer-link-about" data-edit-type="text" data-edit-shared>About</a></li>
+          <li><a href="faq.html" data-edit-key="footer-link-faq" data-edit-type="text" data-edit-shared>FAQ</a></li>
           <li><a href="https://wa.me/10000000000" target="_blank" rel="noopener">WhatsApp</a></li>
           <li><a href="mailto:hello@auraballoonco.com">hello@auraballoonco.com</a></li>
           <li><a href="tel:+10000000000">+1 (000) 000-0000</a></li>
         </ul>
       </div>
       <div>
-        <h4>Follow Us</h4>
-        <ul class="footer-links">
+        <h4 data-edit-key="footer-heading-follow" data-edit-type="text" data-edit-shared>Follow Us</h4>
+        <ul class="footer-links" data-edit-list="contact">
           <li><a href="https://instagram.com/balloonsbytea" target="_blank" rel="noopener">Instagram</a></li>
           <li><a href="https://www.xiaohongshu.com/user/profile/balloonsbytea" target="_blank" rel="noopener">RedNote</a></li>
           <li><a href="https://tiktok.com/@balloonsbytea" target="_blank" rel="noopener">TikTok</a></li>
@@ -131,7 +131,7 @@
 
 <div class="scrim" id="scrim"></div>
 
-<aside class="cart-drawer" id="cartDrawer" role="dialog" aria-modal="true" aria-label="Shopping cart">
+<aside class="cart-drawer" id="cartDrawer" role="dialog" aria-modal="true" aria-label="Shopping cart" data-edit-fixed>
   <div class="drawer-head">
     <h2 data-edit-key="cart-heading" data-edit-type="text">Your Cart</h2>
     <button class="icon-btn" id="closeCart" aria-label="Close cart">
@@ -144,7 +144,7 @@
       <span data-edit-key="cart-subtotal-label" data-edit-type="text">Subtotal</span>
       <strong id="cartSubtotal">$0</strong>
     </div>
-    <button class="btn btn-primary btn-block" id="checkoutBtn" data-edit-key="cart-checkout-btn" data-edit-type="block">Checkout</button>
+    <button class="btn btn-primary btn-block" id="checkoutBtn" data-edit-key="cart-checkout-btn" data-edit-type="text">Checkout</button>
     <p style="font-size:0.75rem;color:var(--color-fg-faint);text-align:center;margin-top:8px;margin-bottom:0;" data-edit-key="cart-disclaimer" data-edit-type="text">Final pricing confirmed when we reach out.</p>
   </div>
 </aside>
@@ -162,10 +162,12 @@
 <script src="js/order-source.js"></script>
 <script src="js/availability.js"></script>
 <script src="js/delivery-area.js"></script>
+<script src="js/pricing.js"></script>
+<script src="js/checkout-rules.js"></script>
 <script src="js/supabase-catalog.js"></script>
 <script src="js/site-content.js"></script>
 <script src="js/layout-editor.js"></script>
-<script src="js/edit-mode.js"></script>
+<script src="js/colours.js"></script>
 <script src="js/app.js"></script>
 <script>
 (function () {

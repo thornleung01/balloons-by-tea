@@ -1,9 +1,10 @@
 /*
   Balloons by Tea — Google Reviews connection settings.
 
-  Until both values below are filled in, the homepage review carousel just
-  shows the placeholder reviews in js/app.js (REVIEWS array) — nothing
-  breaks if this is never configured. Full setup walkthrough is in
+  Until both values below are filled in, Google reviews are simply not used;
+  the homepage carousel shows the reviews published in the admin Reviews tab
+  (js/reviews.js) and hides itself when there are none. Nothing breaks if
+  this is never configured. Full setup walkthrough is in
   README.md, "Connect real Google Reviews".
 
   Unlike the Supabase anon key, this API key being visible in page source

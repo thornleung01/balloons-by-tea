@@ -377,7 +377,7 @@
     }
     notice.innerHTML = currentRole === "staff"
       ? "<strong>Staff login.</strong> You can see products and orders and update order status and notes. Ask an owner for anything else."
-      : "<strong>This login doesn't have admin access.</strong> Ask the owner to add you in Settings -> Team, then log out and back in.";
+      : "<strong>This login doesn't have admin access.</strong> Ask the owner to add you in Supabase, then log out and back in.";
   }
 
   /* ----- Security card (Settings) ----- */
@@ -396,6 +396,7 @@
       section = document.createElement("section");
       section.id = id;
       section.className = className;
+      section.dataset.settingsGroup = "account"; // Security and Team: Settings > Account and backup
       if (spot.before && spot.before.parentNode === spot.panel) spot.panel.insertBefore(section, spot.before);
       else spot.panel.appendChild(section);
     }
@@ -420,7 +421,7 @@
         <h3>2-step login</h3>
         <p class="safety-help">After your password, the login also asks for a 6-digit code from an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password, Authy...). Someone who learns your password still can't get in.</p>
         <div id="mfaFactorList" class="mfa-factor-list"></div>
-        <div class="sys-actions"><button type="button" class="btn btn-outline btn-sm" id="mfaEnrollBtn">Turn on 2-step login</button></div>
+        <div class="sys-actions"><button type="button" class="btn" id="mfaEnrollBtn">Turn on 2-step login</button></div>
         <div class="mfa-enroll" id="mfaEnrollArea" hidden>
           <ol class="mfa-steps">
             <li>Open your authenticator app and add an account by scanning this code:
@@ -434,7 +435,7 @@
           </ol>
           <div class="safety-actions">
             <button type="button" class="btn btn-primary btn-sm" id="mfaVerifyBtn">Verify and turn on</button>
-            <button type="button" class="btn btn-outline btn-sm" id="mfaCancelBtn">Cancel</button>
+            <button type="button" class="btn" id="mfaCancelBtn">Cancel</button>
           </div>
         </div>
         <div class="form-status" id="mfaStatus" role="status" aria-live="polite"></div>
@@ -444,13 +445,13 @@
         <div class="field"><label for="secNewPassword">New password</label><input id="secNewPassword" type="password" autocomplete="new-password"/>
           <div class="password-meter" id="secNewPasswordMeter" aria-live="polite"></div></div>
         <div class="field"><label for="secNewPasswordConfirm">Type it again</label><input id="secNewPasswordConfirm" type="password" autocomplete="new-password"/></div>
-        <button type="button" class="btn btn-outline btn-sm" id="secPasswordBtn">Change password</button>
+        <button type="button" class="btn" id="secPasswordBtn">Change password</button>
         <div class="form-status" id="secPasswordStatus" role="status" aria-live="polite"></div>
       </div>
       <div class="safety-block sys-danger">
         <h3>Other devices</h3>
         <p class="safety-help">Lost a phone, or logged in on a shared computer? This logs out every other device and browser. You stay logged in here.</p>
-        <button type="button" class="btn btn-outline btn-sm" id="signOutOthersBtn">Log out other devices</button>
+        <button type="button" class="btn" id="signOutOthersBtn">Log out other devices</button>
         <div class="form-status" id="signOutOthersStatus" role="status" aria-live="polite"></div>
       </div>
     `;
@@ -478,7 +479,7 @@
       list.innerHTML = verified.length
         ? `<p class="mfa-on">2-step login is <strong>on</strong>.</p><ul class="mfa-factors">${verified.map((f) => `
             <li><span>${escapeHtml(f.friendly_name || "Authenticator app")} <small>added ${escapeHtml(new Date(f.created_at).toLocaleDateString())}</small></span>
-            <button type="button" class="btn btn-outline btn-sm" data-unenroll="${escapeHtml(f.id)}">Remove</button></li>`).join("")}</ul>`
+            <button type="button" class="btn" data-unenroll="${escapeHtml(f.id)}">Remove</button></li>`).join("")}</ul>`
         : `<p class="mfa-off">2-step login is <strong>off</strong>.${roleFromDatabase ? "" : " (Once supabase-migrations/30-safety.sql has been run, the database will require the code too, not just this page.)"}</p>`;
       $("mfaEnrollBtn").hidden = verified.length > 0 || pendingFactorId !== null;
       list.querySelectorAll("[data-unenroll]").forEach((btn) => btn.addEventListener("click", () => removeFactor(btn.dataset.unenroll)));
@@ -578,106 +579,6 @@
     refreshFactors();
   }
 
-  /* ----- Team card (Settings, owners only) ----- */
-
-  function renderTeamCard(client) {
-    const existing = $("teamCard");
-    if (currentRole !== "owner") { if (existing) existing.remove(); return; }
-    const section = mountSection("teamCard", "safety-section");
-    if (!section) return;
-    if (!section.dataset.ready) {
-      section.dataset.ready = "1";
-      section.innerHTML = `
-        <div class="sys-head"><h2>Team</h2><span class="a-badge a-badge--neutral" id="teamBadge">People</span></div>
-        <p class="sys-desc"><strong>Owner</strong>: everything. <strong>Staff</strong>: can see products and orders and update an order's status, notes and payment, but can't delete anything, change settings, products, categories, nav, FAQ or photos, or see the activity log.</p>
-        <div id="teamList" class="team-list"></div>
-        <form id="teamAddForm" class="team-add" novalidate>
-          <h3>Add someone</h3>
-          <p class="safety-help">They need a login first: in Supabase go to <em>Authentication -> Users -> Add user</em> (or <em>Invite user</em>) with their email. Then add the same email here. Full steps: docs/admin-safety.md.</p>
-          <div class="team-add-row">
-            <div class="field"><label for="teamEmail">Email</label><input id="teamEmail" type="email" autocomplete="off" required/></div>
-            <div class="field"><label for="teamName">Name (shown in Activity)</label><input id="teamName" type="text" maxlength="60" autocomplete="off"/></div>
-            <div class="field"><label for="teamRole">Role</label><select id="teamRole"><option value="staff">Staff</option><option value="owner">Owner</option></select></div>
-          </div>
-          <div class="sys-actions"><button type="submit" class="btn btn-outline btn-sm" id="teamAddBtn">Add to team</button></div>
-        </form>
-        <div class="form-status" id="teamStatus" role="status" aria-live="polite"></div>
-      `;
-      $("teamAddForm").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const email = $("teamEmail").value.trim();
-        if (!looksLikeEmail(email)) { setStatus($("teamStatus"), "Enter their login email.", "error"); return; }
-        const role = $("teamRole").value;
-        const name = $("teamName").value.trim();
-        if (role === "owner" && !(await adminConfirm({ title: `Make ${email} an owner?`, message: `Make ${email} an OWNER? Owners can do everything, including deleting data and changing the team.`, confirmLabel: "Make owner", danger: true }))) return;
-        await setTeamRole(client, email, role, name, `${email} added as ${role}.`);
-        $("teamEmail").value = "";
-        $("teamName").value = "";
-      });
-    }
-    refreshTeamList(client);
-  }
-
-  async function setTeamRole(client, email, role, name, successMessage) {
-    const statusEl = $("teamStatus");
-    setStatus(statusEl, "Saving...", "");
-    const params = { member_email: email, new_role: role };
-    if (name !== undefined) params.member_name = name;
-    const { error } = await client.rpc("admin_set_team_role", params);
-    if (error) { setStatus(statusEl, teamErrorMessage(error), "error"); await refreshTeamList(client); return false; }
-    setStatus(statusEl, successMessage, "success");
-    await refreshTeamList(client);
-    return true;
-  }
-
-  let teamCache = [];
-  window.getAdminTeam = () => teamCache.slice();
-
-  async function refreshTeamList(client) {
-    const listEl = $("teamList");
-    if (!listEl) return;
-    const { data, error } = await client.rpc("admin_team_list");
-    if (error) {
-      listEl.innerHTML = `<p class="form-status error">${escapeHtml(teamErrorMessage(error))}</p>`;
-      $("teamAddForm").hidden = isMissingTableError(error);
-      return;
-    }
-    $("teamAddForm").hidden = false;
-    teamCache = data || [];
-    const teamBadge = $("teamBadge");
-    if (teamBadge) teamBadge.textContent = `${teamCache.length} ${teamCache.length === 1 ? "person" : "people"}`;
-    const myEmail = (await currentEmail(client)).toLowerCase();
-    listEl.innerHTML = `
-      <table class="team-table">
-        <thead><tr><th>Who</th><th>Role</th><th>Last login</th><th></th></tr></thead>
-        <tbody>${teamCache.map((m) => `
-          <tr data-email="${escapeHtml(m.email)}">
-            <td><strong>${escapeHtml(m.display_name || m.email)}</strong>${m.display_name ? `<br><small>${escapeHtml(m.email)}</small>` : ""}${m.email === myEmail ? " <small>(you)</small>" : ""}</td>
-            <td>${m.builtin
-              ? 'Owner <span class="a-badge a-badge--neutral">Original account</span>'
-              : `<select class="team-role-select" aria-label="Role for ${escapeHtml(m.email)}">
-                  <option value="owner" ${m.role === "owner" ? "selected" : ""}>Owner</option>
-                  <option value="staff" ${m.role === "staff" ? "selected" : ""}>Staff</option>
-                </select>`}</td>
-            <td>${m.last_sign_in_at ? escapeHtml(new Date(m.last_sign_in_at).toLocaleDateString()) : "Never"}</td>
-            <td>${m.builtin ? "" : `<button type="button" class="btn btn-outline btn-sm team-remove-btn">Remove</button>`}</td>
-          </tr>`).join("")}</tbody>
-      </table>`;
-    listEl.querySelectorAll("tr[data-email]").forEach((row) => {
-      const email = row.dataset.email;
-      const select = row.querySelector(".team-role-select");
-      if (select) select.addEventListener("change", async () => {
-        if (select.value === "owner" && !(await adminConfirm({ title: `Make ${email} an owner?`, message: `Make ${email} an OWNER? Owners can do everything.`, confirmLabel: "Make owner", danger: true }))) { select.value = "staff"; return; }
-        await setTeamRole(client, email, select.value, undefined, `${email} is now ${select.value}.`);
-      });
-      const remove = row.querySelector(".team-remove-btn");
-      if (remove) remove.addEventListener("click", async () => {
-        if (!(await adminConfirm({ title: `Remove ${email} from the team?`, message: `Their login will still exist in Supabase but won't be able to see or change anything here.`, confirmLabel: "Remove from team", danger: true }))) return;
-        await setTeamRole(client, email, "none", undefined, `${email} removed from the team.`);
-      });
-    });
-  }
-
   /* ----- Wiring ----- */
 
   window.adminLoginGates = window.adminLoginGates || [];
@@ -688,7 +589,6 @@
   window.adminSessionHooks.push(async (client) => {
     await loadRole(client);
     renderSecurityCard(client);
-    renderTeamCard(client);
   });
   window.adminLoginViewHooks.push(() => {
     showLoginCard("loginCard");

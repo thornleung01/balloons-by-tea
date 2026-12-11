@@ -23,6 +23,7 @@
 //   RESEND_API_KEY, NOTIFY_EMAIL_TO, NOTIFY_EMAIL_FROM   required for email
 //   NOTIFY_WEBHOOK_SECRET                                required for the trigger
 //   ADMIN_URL                                            e.g. https://example.com/admin.html
+//   SITE_URL                                             optional, e.g. https://example.com/ (customer order links; default: ADMIN_URL's folder)
 //   TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM, NOTIFY_SMS_TO   optional SMS
 //   NOTIFY_CUSTOMER=true                                 optional customer email
 //   BUSINESS_NAME                                        optional, default "Balloons by Tea"
@@ -39,6 +40,7 @@ interface OrderLine {
   lineTotal: number | null;
   variant: string;
   addons: string;
+  colours: string;
 }
 
 interface NormalizedOrder {
@@ -56,6 +58,8 @@ interface NormalizedOrder {
   notes: string;
   attachmentCount: number;
   source: string;
+  paymentReference: string;
+  publicToken: string;
 }
 
 type SendResult = { status: "sent" | "skipped" | "failed"; detail?: string };
@@ -124,6 +128,15 @@ function addonsText(value: unknown): string {
   return str(value, 500);
 }
 
+// Balloon colours chosen for a line (items[].colors + colour_note), e.g. "Blush, Gold".
+function coloursText(colors: unknown, note: unknown): string {
+  const names = Array.isArray(colors)
+    ? colors.map((c) => (c && typeof c === "object" ? str((c as Json).name, 60) : str(c, 60))).filter(Boolean).join(", ")
+    : "";
+  const n = str(note, 300);
+  return [names, n ? `note: ${n}` : ""].filter(Boolean).join("; ");
+}
+
 function normalizeItems(value: unknown): OrderLine[] {
   let raw = value;
   if (typeof raw === "string") {
@@ -141,6 +154,7 @@ function normalizeItems(value: unknown): OrderLine[] {
       lineTotal: num(l.line_total),
       variant,
       addons: addonsText(l.addons),
+      colours: coloursText(l.colors, l.colour_note),
     }];
   });
 }
@@ -166,6 +180,8 @@ function normalizeOrder(r: Json): NormalizedOrder {
     notes: str(r.notes, 8000),
     attachmentCount: attachments,
     source: str(r.source, 100),
+    paymentReference: str(r.payment_reference, 40),
+    publicToken: str(r.public_token, 60),
   };
 }
 
@@ -201,10 +217,22 @@ function adminLink(): string {
   return base.split("#")[0] + "#orders";
 }
 
+/* The customer's order status page, or "" when the order has no link token or
+   no site address is known. SITE_URL (e.g. https://example.com/) wins; else the
+   folder that ADMIN_URL lives in. */
+function customerLink(o: NormalizedOrder): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(o.publicToken)) return "";
+  let base = env("SITE_URL");
+  if (!base && env("ADMIN_URL")) base = env("ADMIN_URL").split("#")[0].replace(/[^/]*$/, "");
+  if (!/^https?:\/\//i.test(base)) return "";
+  return base.replace(/\/?$/, "/") + "order.html?t=" + o.publicToken;
+}
+
 function itemLineText(l: OrderLine): string {
   const parts = [`${l.qty ?? 1} x ${l.name}`];
   if (l.variant) parts.push(`(${l.variant})`);
   if (l.addons) parts.push(`+ ${l.addons}`);
+  if (l.colours) parts.push(`[Colours: ${l.colours}]`);
   const price = money(l.lineTotal ?? (l.unitPrice !== null && l.qty !== null ? l.unitPrice * l.qty : null));
   return parts.join(" ") + (price ? ` - ${price}` : "");
 }
@@ -236,6 +264,7 @@ function ownerText(o: NormalizedOrder, test: boolean): string {
   if (o.attachmentCount) lines.push("", `Photos attached: ${o.attachmentCount}`);
   const link = adminLink();
   if (link) lines.push("", `Open in admin: ${link}`);
+  if (customerLink(o)) lines.push(`Customer link: ${customerLink(o)}`);
   return lines.join("\n");
 }
 
@@ -336,7 +365,7 @@ function emButton(href: string, label: string): string {
 
 function itemRowHtml(l: OrderLine): string {
   const price = money(l.lineTotal ?? (l.unitPrice !== null && l.qty !== null ? l.unitPrice * l.qty : null));
-  const sub = [l.variant, l.addons ? `+ ${l.addons}` : ""].filter(Boolean).join(" ");
+  const sub = [l.variant, l.addons ? `+ ${l.addons}` : "", l.colours ? `Colours: ${l.colours}` : ""].filter(Boolean).join(" ");
   return `<tr><td class="em-text" valign="top" style="padding:10px 12px 10px 0;border-top:1px solid ${EM.line};font-family:${EM_FONT};font-size:15px;line-height:20px;color:${EM.text}">${escapeHtml(`${l.qty ?? 1} x ${l.name}`)}${sub ? `<br><span class="em-soft" style="font-size:13px;color:${EM.soft}">${escapeHtml(sub)}</span>` : ""}</td><td class="em-text" align="right" valign="top" style="padding:10px 0;border-top:1px solid ${EM.line};font-family:${EM_FONT};font-size:15px;line-height:20px;color:${EM.text};white-space:nowrap">${price ? escapeHtml(price) : ""}</td></tr>`;
 }
 
@@ -350,6 +379,7 @@ export function ownerHtml(o: NormalizedOrder, test: boolean): string {
     row("Phone", o.phone ? (phoneHref ? emLink(`tel:${phoneHref}`, o.phone) : escapeHtml(o.phone)) : "-"),
     row("Email", o.email ? emLink(`mailto:${o.email}`, o.email) : "-"),
     o.address ? row("Address", multiline(o.address)) : "",
+    customerLink(o) ? row("Customer link", emLink(customerLink(o), "View as customer")) : "",
   ].join("");
 
   let items = "";
@@ -530,7 +560,10 @@ async function notify(record: Json, test: boolean): Promise<Response> {
     } else {
       const tpl = await readCustomerSettings();
       const subject = (test ? "[TEST preview] " : "") + fillTemplate(tpl.subject, order);
-      const text = fillTemplate(tpl.body, order);
+      const trackLink = customerLink(order);
+      let text = fillTemplate(tpl.body, order) + (trackLink ? `\n\nTrack your order: ${trackLink}` : "");
+      // Payment reference from supabase-migrations/80-payments.sql; only present once that has been run.
+      if (order.paymentReference) text += `\n\nPayment reference: ${order.paymentReference}\nIf you pay by e-transfer, please put this reference in the message.`;
       const html = customerHtml(text);
       customer = await sendEmail(to, subject, html, text, ownerTo[0]);
     }

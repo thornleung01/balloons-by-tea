@@ -361,6 +361,9 @@ function applyProductExtras(item, row) {
   }
   const stock = toNumberOrNull(row.stock);
   if (stock !== null) item.stock = Math.max(0, Math.floor(stock));
+  // Minimum notice in days (supabase-migrations/70-checkout-rules.sql); unset = site default.
+  const notice = toNumberOrNull(row.min_notice_days);
+  if (notice !== null && notice > 0) item.minNoticeDays = Math.min(365, Math.floor(notice));
   if (row.featured === true) item.featured = true;
   const sortOrder = toNumberOrNull(row.sort_order);
   if (sortOrder !== null && sortOrder !== 0) item.sortOrder = sortOrder;
@@ -373,6 +376,8 @@ function applyProductExtras(item, row) {
   if (row.sku && String(row.sku).trim()) item.sku = String(row.sku).trim();
   if (row.seo_title && String(row.seo_title).trim()) item.seoTitle = String(row.seo_title).trim();
   if (row.seo_description && String(row.seo_description).trim()) item.seoDescription = String(row.seo_description).trim();
+  // Balloon colours (js/colours.js; supabase-migrations/120-colours.sql).
+  if (typeof applyProductColours === "function") applyProductColours(item, row);
   return item;
 }
 

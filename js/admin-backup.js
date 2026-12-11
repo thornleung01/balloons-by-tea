@@ -16,10 +16,8 @@
    adds "-INCOMPLETE" to the filename and shows a red summary, so a
    partial backup can never pass for a complete one.
 
-   Putting a backup back ("Restore from backup...") lives in
-   js/admin-restore.js, which uses window.AdminBackup from this file. This
-   file also keeps the "last backup" reminder (browser storage + the
-   site_settings row `last_backup_at`) and the nudge banner. */
+   Also keeps the "last backup" line (browser storage + the site_settings
+   row `last_backup_at`). */
 (function () {
   // Every table in supabase-setup.sql, with a unique column to page by:
   // .range() paging is only reliable over a stable sort order.
@@ -41,6 +39,9 @@
     { name: "order_events", orderBy: "id" },
     { name: "content_history", orderBy: "id" },
     { name: "photo_meta", orderBy: "url" },
+    // Reviews (110-reviews.sql) and customer notes (90-customers.sql).
+    { name: "reviews", orderBy: "id" },
+    { name: "customer_notes", orderBy: "customer_key" },
     // Backed up for the record, but NEVER restored (restore: false): putting
     // role rows back could hand out admin access, and the activity log must
     // not be rewritable. admin_restore_rows() refuses both as well.
@@ -125,7 +126,6 @@
     note.textContent = iso ? `Last backup: ${describeAge(iso)} (${new Date(iso).toLocaleDateString()})` : "Last backup: never. Download one now.";
     if (nudge) nudge.hidden = !needsBackupNudge(iso);
     renderBackupBadge(iso);
-    renderDashboardNudge(iso);
   }
 
   /* Status badge in the card header: green up to a week, amber up to the
@@ -142,32 +142,6 @@
     }
     badge.className = `a-badge a-badge--${kind}`;
     badge.textContent = text;
-  }
-
-  /* A slim banner at the top of the dashboard (dismissible for the rest of
-     this browser session). */
-  function renderDashboardNudge(iso) {
-    const dash = document.getElementById("dashboardView");
-    if (!dash) return;
-    let bar = document.getElementById("backupNudgeBar");
-    let dismissed = false;
-    try { dismissed = sessionStorage.getItem("admin-backup-nudge-dismissed") === "1"; } catch (e) { /* ignore */ }
-    if (dismissed || !needsBackupNudge(iso)) { if (bar) bar.remove(); return; }
-    if (!bar) {
-      bar = document.createElement("div");
-      bar.id = "backupNudgeBar";
-      bar.className = "backup-nudge-bar";
-      dash.insertBefore(bar, dash.firstChild);
-    }
-    bar.innerHTML = `<span class="backup-nudge-text">${typeof adminIconSvg === "function" ? adminIconSvg("alert", 18) : ""}<span>${iso ? `Your last backup was ${escapeHtml(describeAge(iso))}.` : "You haven't downloaded a backup yet."} A backup takes a few seconds.</span></span><span class="backup-nudge-actions"><button type="button" class="btn btn-outline btn-sm" id="backupNudgeGo">Back up now</button><button type="button" class="btn btn-ghost btn-sm" id="backupNudgeDismiss">Dismiss</button></span>`;
-    bar.querySelector("#backupNudgeGo").addEventListener("click", () => {
-      if (typeof window.adminNavigate === "function") window.adminNavigate("settings");
-      setTimeout(() => { const b = document.getElementById("downloadBackupBtn"); if (b) { b.scrollIntoView({ block: "center" }); b.focus(); } }, 150);
-    });
-    bar.querySelector("#backupNudgeDismiss").addEventListener("click", () => {
-      try { sessionStorage.setItem("admin-backup-nudge-dismissed", "1"); } catch (e) { /* ignore */ }
-      bar.remove();
-    });
   }
 
   function renderShell(root) {
@@ -332,7 +306,7 @@
   }
 
   // Tables from other features: only worth listing when they exist.
-  const EXTRA_TABLE_NAMES = new Set(["order_events", "content_history", "photo_meta", "admin_users", "audit_log"]);
+  const EXTRA_TABLE_NAMES = new Set(["order_events", "content_history", "photo_meta", "reviews", "customer_notes", "admin_users", "audit_log"]);
 
   /* Reads everything into one backup object. Used by "Download backup" and
      by Restore's automatic safety-net backup. onStatus(message) receives
@@ -454,14 +428,6 @@
     }
   }
 
-  // Shared with js/admin-restore.js (loaded after this file).
-  window.AdminBackup = {
-    TABLES, BUCKETS, BACKUP_FORMAT, BACKUP_VERSION,
-    buildBackup, backupFilename, downloadJson, readTable, listBucket,
-    recordBackupTime, errorMessage, formatBytes,
-    daysSince, describeAge, newestIso, needsBackupNudge
-  };
-
   // Registered while the script loads (not on DOMContentLoaded): a fast
   // login can finish before DOMContentLoaded listeners all ran. Shows the
   // "last backup" line and the nudge once the login is known.
@@ -474,7 +440,6 @@
     const dash = document.getElementById("dashboardView");
     const client = getSupabaseClient();
     if (client && dash && !dash.hidden) refreshLastBackupNote(client); // login finished before this ran
-    if (typeof window.dispatchEvent === "function") window.dispatchEvent(new Event("admin-backup-ready"));
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

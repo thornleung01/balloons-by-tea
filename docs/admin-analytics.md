@@ -1,5 +1,7 @@
 # Admin Analytics tab
 
+> **Note:** this was written for the previous admin page. Screens it mentions may be gone; the current ones are in [admin.md](admin.md). The database parts still apply.
+
 Files: `js/admin-analytics.js` (panel, aggregation, CSV), `js/admin-charts.js` (`window.AdminCharts`, reusable SVG charts), `css/admin-analytics.css`, `supabase-migrations/50-analytics.sql`, and an additive change in `js/analytics.js`.
 
 ## Setup
