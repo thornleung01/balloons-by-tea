@@ -155,6 +155,18 @@ function setSettingsStatus(message, kind) {
   el.className = "form-status" + (kind ? " " + kind : "");
 }
 
+/* Page words that were saved over the phone or email in the footer. */
+const CONTACT_PAGE_KEYS = { contact_phone: "footer-contact-phone", contact_email: "footer-contact-email" };
+
+async function showContactNotes() {
+  await loadWebsiteEdits();
+  Object.keys(CONTACT_PAGE_KEYS).forEach((key) => {
+    const field = document.getElementById(`s-${key}`).closest(".field");
+    field.querySelectorAll(".covering-note").forEach((el) => el.remove());
+    field.insertAdjacentHTML("beforeend", coveringNoteHtml(coveringEdits(CONTACT_PAGE_KEYS[key])));
+  });
+}
+
 /* Save stays off until a load has succeeded: saving from a form that failed
    to load would wipe the contact details on the live site. */
 async function loadSettingsIntoForm() {
@@ -182,6 +194,7 @@ async function loadSettingsIntoForm() {
   document.querySelectorAll("#settingsForm .settings-field-msg").forEach((m) => m.remove());
   setSettingsStatus("");
   saveBtn.disabled = false;
+  await showContactNotes();
 }
 
 async function handleSaveSettings(e) {
@@ -197,14 +210,21 @@ async function handleSaveSettings(e) {
   const rows = SETTINGS_KEYS
     .map((key) => ({ key, value: document.getElementById(`s-${key}`).value }))
     .filter((row) => row.value !== settingsBaseline[row.key]);
-  if (!rows.length) return setSettingsStatus("Nothing has changed.");
+  // A filled-in field replaces older page words, even if the field is unchanged.
+  const covering = Object.keys(CONTACT_PAGE_KEYS)
+    .filter((key) => document.getElementById(`s-${key}`).value)
+    .reduce((all, key) => all.concat(coveringEdits(CONTACT_PAGE_KEYS[key])), []);
+  if (!rows.length && !covering.length) return setSettingsStatus("Nothing has changed.");
 
   saveBtn.disabled = true;
   setSettingsStatus("Saving...");
-  const { error } = await mustAffect(getSupabaseClient().from("site_settings").upsert(rows, { onConflict: "key" }));
+  const { error } = rows.length ? await mustAffect(getSupabaseClient().from("site_settings").upsert(rows, { onConflict: "key" })) : {};
+  const coverError = error ? null : await removeWebsiteEdits(covering);
   saveBtn.disabled = false;
   if (error) return setSettingsStatus("Couldn't save: " + error.message, "error");
   rows.forEach((row) => { settingsBaseline[row.key] = row.value; });
+  await showContactNotes();
+  if (coverError) return setSettingsStatus("Saved, but the older words on the page are still on top: " + coverError.message, "error");
   setSettingsStatus("Contact details saved.", "success");
 }
 

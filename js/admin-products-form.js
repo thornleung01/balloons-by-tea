@@ -22,7 +22,6 @@ function pfSectionsMarkup() {
   return `
     <p class="pf-migration-note" id="pfMigrationNote" hidden></p>
     <div class="inline-fields">
-      <label>Sale price<input id="f-sale-price" type="number" min="0" step="0.01" placeholder="Not on sale" inputmode="decimal"/></label>
       <label>SKU / product code<input id="f-sku" type="text" maxlength="64" autocomplete="off"/></label>
       <label>Stock<input id="f-stock" type="number" min="0" step="1" placeholder="Unlimited" inputmode="numeric"/></label>
     </div>
@@ -51,9 +50,35 @@ function pfSectionsMarkup() {
     <label>Description in Google<textarea id="f-seo-description" maxlength="320" rows="3"></textarea></label>`;
 }
 
+/* "On sale" sits right under Price: a tick that reveals the sale price box.
+   The box's value is what gets saved; ticking it off clears it. */
+function pfSaleMarkup() {
+  return `
+    <div class="field" id="pfSaleField">
+      <label for="f-on-sale" class="check"><input id="f-on-sale" type="checkbox"/> On sale</label>
+      <div id="pfSaleBox" hidden>
+        <label for="f-sale-price">Sale price ($)</label>
+        <input id="f-sale-price" type="number" min="0" step="0.01" inputmode="decimal"/>
+        <p class="muted">Customers see the regular price crossed out and this price next to it. It has to be lower than the price above.</p>
+      </div>
+    </div>`;
+}
+
+function pfShowSaleBox(on, focus) {
+  pfEl("f-on-sale").checked = on;
+  pfEl("pfSaleBox").hidden = !on;
+  if (!on) pfEl("f-sale-price").value = "";
+  else if (focus) pfEl("f-sale-price").focus();
+}
+
 function injectProductExtrasSections() {
   const body = pfEl("pfMoreBody");
   if (!body || pfEl("f-sale-price")) return;
+  const priceField = pfEl("f-price") && pfEl("f-price").closest(".field");
+  if (priceField) {
+    priceField.insertAdjacentHTML("afterend", pfSaleMarkup());
+    pfEl("f-on-sale").addEventListener("change", (e) => pfShowSaleBox(e.target.checked, true));
+  }
   body.insertAdjacentHTML("beforeend", pfSectionsMarkup());
   if (window.ProductColours) ProductColours.inject();
 }
@@ -134,7 +159,9 @@ function pfReadExtras(basePrice) {
 
   const saleRaw = v("f-sale-price");
   let salePrice = null;
-  if (saleRaw !== "") {
+  if (pfEl("f-on-sale").checked && saleRaw === "") {
+    errors.push("Enter the sale price, or untick On sale.");
+  } else if (saleRaw !== "") {
     salePrice = toNumberOrNull(saleRaw);
     if (salePrice === null || salePrice < 0) errors.push("Sale price must be a number (0 or more), or blank.");
     else if (salePrice >= basePrice) errors.push("The sale price must be lower than the regular price (or leave it blank).");
@@ -237,7 +264,7 @@ function productExtrasFormState() {
   if (!pfEl("f-sale-price")) return null;
   const v = (id) => pfEl(id).value;
   return {
-    sale: v("f-sale-price"), sku: v("f-sku"), stock: v("f-stock"),
+    sale: v("f-sale-price"), onSale: pfEl("f-on-sale").checked, sku: v("f-sku"), stock: v("f-stock"),
     featured: pfEl("f-featured").checked, from: v("f-available-from"), until: v("f-available-until"), notice: v("f-min-notice"),
     tags: v("f-tags"), seoTitle: v("f-seo-title"), seoDescription: v("f-seo-description"),
     variants: pfVariantRows.map((r) => [r.name, r.price]), addons: pfAddonRows.map((r) => [r.name, r.price]),
@@ -250,6 +277,7 @@ function loadProductExtrasIntoForm(row) {
   const r = row || {};
   const set = (id, value) => { pfEl(id).value = value == null ? "" : value; };
   set("f-sale-price", r.sale_price);
+  pfShowSaleBox(r.sale_price != null && r.sale_price !== "", false);
   set("f-sku", r.sku);
   set("f-stock", r.stock);
   pfEl("f-featured").checked = r.featured === true;

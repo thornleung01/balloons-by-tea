@@ -562,6 +562,32 @@ async function securitySmoke() {
   r = await aq(db, "anon", "update public.site_settings set value = 'hacked' returning key");
   ok(!r.error ? r.rows.length === 0 : true, "anon cannot UPDATE site_settings");
 
+  // website changes made on the page (js/page-editor.js): owner writes, page "*" included
+  const save = "insert into public.layout_overrides (page, element_key, property, value) values ('*', 'footer-logo', 'image', 'https://x.test/a.png') on conflict (page, element_key, property) do update set value = excluded.value returning id";
+  const log = "insert into public.layout_overrides_history (page, element_key, property, old_value, new_value, changed_at) values ('*', 'footer-logo', 'image', null, 'https://x.test/a.png', now())";
+  r = await aq(db, "owner", log);
+  ok(!r.error, "owner can record a website change", r.error);
+  r = await aq(db, "owner", save);
+  ok(!r.error && r.rows.length === 1, "owner can save a website change for every page", r.error);
+  r = await aq(db, "owner", save);
+  ok(!r.error && r.rows.length === 1, "owner can save it again (upsert)", r.error);
+  r = await aq(db, "anon", "select value from public.layout_overrides where page = '*'");
+  ok(!r.error && r.rows.length === 1, "visitors can read website changes", r);
+  for (const who of ["anon", "staff", "stranger"]) {
+    r = await aq(db, who, save.replace("footer-logo", "nav-logo"));
+    ok(!!r.error, `${who} cannot save a website change`, r);
+    r = await aq(db, who, "update public.layout_overrides set value = 'hacked' returning 1");
+    ok(!!r.error || r.rows.length === 0, `${who} cannot change a website change`, r);
+    r = await aq(db, who, "delete from public.layout_overrides returning 1");
+    ok(!!r.error || r.rows.length === 0, `${who} cannot delete a website change`, r);
+    r = await aq(db, who, log);
+    ok(!!r.error, `${who} cannot write website history`, r);
+    r = await aq(db, who, "select * from public.layout_overrides_history");
+    ok(!!r.error || r.rows.length === 0, `${who} cannot read website history`, r);
+  }
+  r = await aq(db, "owner", "delete from public.layout_overrides where page = '*' returning 1");
+  ok(!r.error && r.rows.length === 1, "owner can remove a website change", r);
+
   // reviews
   r = await aq(db, "anon", "select author_name from public.reviews order by 1");
   ok(!r.error && r.rows.length === 1 && r.rows[0].author_name === "Pub Paula", "anon sees only published reviews", r);

@@ -18,7 +18,7 @@ Open **Settings**, then **Colours** (under "More").
 - **Add common party colours**: only offered while the palette is empty. It adds about 25 usual colours (pastel pink, blush, coral ... chrome silver) for you to review and edit. Nothing is saved until you press **Save colours**.
 - **Reorder**: drag a swatch, or use the left and right arrow buttons (these work with a keyboard and on a phone). The order is the order customers see.
 - **In stock / Out of stock** switch on every colour. An out-of-stock colour stays on the product page but is greyed out, marked "Unavailable" and can't be chosen.
-- **Remove**: asks first. If the colour is on products, it tells you how many and also takes it off those products when you save.
+- **Delete**: asks first. If the colour is on products, it tells you how many and also takes it off those products when you save.
 - **Rename**: if products use the colour, they are renamed too when you save.
 - Two colours can't share a name (capital letters don't matter).
 

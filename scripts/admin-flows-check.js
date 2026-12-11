@@ -35,109 +35,7 @@ const srv = http.createServer((req, res) => {
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
-const STUB = `
-(function(){
-  var now = new Date().toISOString();
-  var day = function(n){ var d = new Date(); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); };
-  var db = {
-    collections: [{id:1,slug:"birthday",title:"Birthday",tagline:"",sort_order:0,is_legacy:true,card_image_url:null}],
-    nav_items: [], faq_items: [{id:1,question:"How far ahead?",answer:"A week.",sort_order:0,is_open_default:false}],
-    products: [{id:1,collection:"birthday",name:"Gold Arch",price:120,description:"x",style:"golden classic",image_url:null,images:[],active:true,created_at:now,sku:"GA1",sale_price:99,stock:2,tags:["party"],sort_order:0,featured:true,variants:[{name:"Large",price:150}],addons:[{name:"Lights",price:10}],deleted_at:null}],
-    orders: [
-      {id:1,kind:"checkout",name:"Ann Lee",phone:"555-0100",email:"a@x.com",address:"1 Main",event_date:day(3),event_on:day(3),notes:"",summary:"1 x Gold Arch",total:"$120.00",total_amount:120,status:"new",payment_status:"unpaid",amount_paid:0,deposit_amount:null,items:[{name:"Gold Arch",qty:1,unit_price:120,line_total:120}],created_at:now,attachments:[],admin_notes:"",public_token:"tok1",public_token_revoked:false},
-      {id:2,kind:"custom",name:"Bo Chen",phone:"",email:"b@x.com",address:"",event_date:"",event_on:null,notes:"hi",summary:"custom",total:"Budget: $300",status:"contacted",payment_status:"deposit_paid",amount_paid:50,items:[],created_at:now,attachments:[],admin_notes:""},
-      {id:3,kind:"custom",name:"Cy Day",phone:"",email:"c@x.com",address:"",event_date:day(1),event_on:day(1),notes:"",summary:"custom",total:"",status:"quoted",payment_status:"unpaid",amount_paid:0,items:[],created_at:now,attachments:[],admin_notes:""},
-      {id:4,kind:"custom",name:"Di Past",phone:"",email:"d@x.com",address:"",event_date:day(-9),event_on:day(-9),notes:"",summary:"custom",total:"",status:"fulfilled",payment_status:"paid",amount_paid:10,items:[],created_at:now,attachments:[],admin_notes:""}],
-    site_settings: [{key:"hero_heading",value:"Keep me"},{key:"about_intro_1",value:"Keep me too"}],
-    order_events: [], blocked_dates: [], delivery_areas: [], gallery_items: [], content_history: [], layout_overrides: []
-  };
-  window.__db = db;
-  var nextId = 100;
-  function Q(table){
-    var op = "select", payload = null, opts = {}, filters = [], sorts = [], one = false, head = false, range = null;
-    var match = function(r){ return filters.every(function(f){ return f(r); }); };
-    var run = function(){
-      var rows = db[table];
-      if (!rows) return { data: null, count: null, error: { code: "PGRST205", message: "Could not find the table " + table } };
-      var out;
-      if (op === "insert" || op === "upsert") {
-        var key = opts.onConflict || "id";
-        out = [].concat(payload).map(function(p){
-          var found = op === "upsert" && rows.find(function(r){ return String(r[key]) === String(p[key]); });
-          if (found) { if (!opts.ignoreDuplicates) Object.assign(found, p); return found; }
-          var row = Object.assign({}, p);
-          if (row.id === undefined && table !== "site_settings") row.id = nextId++;
-          if (row.created_at === undefined) row.created_at = new Date().toISOString();
-          if (table === "products" && row.deleted_at === undefined) row.deleted_at = null;
-          rows.push(row); return row;
-        });
-      } else if (op === "update") {
-        out = rows.filter(match); out.forEach(function(r){ Object.assign(r, payload); });
-      } else if (op === "delete") {
-        out = rows.filter(match); db[table] = rows.filter(function(r){ return !match(r); });
-      } else out = rows.filter(match);
-      var count = out.length;
-      if (op === "select" && sorts.length) out = out.slice().sort(function(a,b){
-        for (var i = 0; i < sorts.length; i++) {
-          var k = sorts[i][0], o = sorts[i][1], x = a[k], y = b[k];
-          var xn = x === null || x === undefined || x === "", yn = y === null || y === undefined || y === "";
-          if (xn || yn) { if (xn && yn) continue; return (xn ? -1 : 1) * (o.nullsFirst ? 1 : -1); }
-          if (x === y) continue;
-          return (x < y ? -1 : 1) * (o.ascending === false ? -1 : 1);
-        }
-        return 0;
-      });
-      if (range) out = out.slice(range[0], range[1] + 1);
-      out = JSON.parse(JSON.stringify(out));
-      if (head) return { data: null, error: null, count: count };
-      return { data: one ? (out[0] || null) : out, error: null, count: count };
-    };
-    var q = {
-      then: function(a,b){ return Promise.resolve(run()).then(a,b); },
-      select: function(c,o){ if (o && o.head) head = true; return q; },
-      insert: function(p){ op = "insert"; payload = p; return q; },
-      upsert: function(p,o){ op = "upsert"; payload = p; opts = o || {}; return q; },
-      update: function(p){ op = "update"; payload = p; return q; },
-      delete: function(){ op = "delete"; return q; },
-      eq: function(k,v){ filters.push(function(r){ return String(r[k]) === String(v); }); return q; },
-      neq: function(k,v){ filters.push(function(r){ return String(r[k]) !== String(v); }); return q; },
-      in: function(k,v){ filters.push(function(r){ return v.map(String).indexOf(String(r[k])) !== -1; }); return q; },
-      is: function(k,v){ filters.push(function(r){ return v === null ? r[k] === null || r[k] === undefined : r[k] === v; }); return q; },
-      not: function(k,o,v){ if (o === "is" && v === null) filters.push(function(r){ return r[k] !== null && r[k] !== undefined; }); return q; },
-      gte: function(k,v){ filters.push(function(r){ return r[k] >= v; }); return q; },
-      lte: function(k,v){ filters.push(function(r){ return r[k] <= v; }); return q; },
-      order: function(k,o){ sorts.push([k, o || {}]); return q; },
-      range: function(a,b){ range = [a,b]; return q; },
-      single: function(){ one = true; return q; },
-      maybeSingle: function(){ one = true; return q; }
-    };
-    ["or","ilike","like","gt","lt","limit","contains","filter","match","textSearch","csv","abortSignal","returns"].forEach(function(m){ q[m] = function(){ return q; }; });
-    return q;
-  }
-  var user = { email: "owner@test.dev", id: "u1" };
-  var signedIn = !window.__NO_SESSION;
-  var session = function(){ return signedIn ? { user: user, access_token: "x" } : null; };
-  var ok = function(data){ return Promise.resolve({ data: data, error: null }); };
-  var auth = {
-    getSession: function(){ return ok({ session: session() }); },
-    getUser: function(){ return ok({ user: user }); },
-    signInWithPassword: function(){ signedIn = true; return ok({ session: session(), user: user }); },
-    signOut: function(){ signedIn = false; return ok(null); },
-    onAuthStateChange: function(){ return { data: { subscription: { unsubscribe: function(){} } } }; },
-    updateUser: function(){ return ok({ user: user }); },
-    resetPasswordForEmail: function(){ return ok({}); },
-    mfa: { getAuthenticatorAssuranceLevel: function(){ return ok({ currentLevel: "aal1", nextLevel: "aal1" }); }, listFactors: function(){ return ok({ all: [], totp: [] }); } }
-  };
-  var client = { auth: auth, from: Q,
-    rpc: function(name){ if (name === "admin_role") return ok(window.__ROLE || "owner"); if (name === "is_admin") return ok(true); return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function " + name } }); },
-    storage: { from: function(){ return {
-      getPublicUrl: function(p){ return { data: { publicUrl: "https://img.test/" + p } }; },
-      upload: function(){ return ok({}); }, list: function(){ return ok([]); }, remove: function(){ return ok([]); }, createSignedUrls: function(){ return ok([]); } }; } },
-    functions: { invoke: function(){ return Promise.resolve({ data: null, error: { message: "not deployed" } }); } },
-    channel: function(){ var c = { on: function(){ return c; }, subscribe: function(){ return c; }, unsubscribe: function(){} }; return c; }, removeChannel: function(){} };
-  window.supabase = { createClient: function(){ return client; } };
-})();
-`;
+const STUB = require("./fake-supabase.js");
 
 
 function assert(cond, message) { if (!cond) throw new Error(message); }
@@ -148,7 +46,7 @@ function assert(cond, message) { if (!cond) throw new Error(message); }
   const browser = await playwright.chromium.launch();
   let failures = 0, ran = 0;
 
-  async function run(name, fn, { signedOut = false, breakFile = null, role = null } = {}) {
+  async function run(name, fn, { signedOut = false, breakFile = null, role = null, seed = null } = {}) {
     if (ONLY && !ONLY.includes(name)) return;
     ran++;
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce", acceptDownloads: true });
@@ -156,6 +54,7 @@ function assert(cond, message) { if (!cond) throw new Error(message); }
     await ctx.route(/fonts\.(googleapis|gstatic)|google|clarity|supabase\.co/, (r) => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
     await ctx.route(/img\.test/, (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
     if (signedOut) await ctx.addInitScript("window.__NO_SESSION = true;");
+    if (seed) await ctx.addInitScript(`window.__SEED = ${JSON.stringify(seed)};`);
     if (role) await ctx.addInitScript(`window.__ROLE = ${JSON.stringify(role)};`);
     await ctx.addInitScript(STUB);
     if (breakFile) {
@@ -184,6 +83,7 @@ function assert(cond, message) { if (!cond) throw new Error(message); }
       async go(screen) {
         await page.click(`#adminNav [data-tab="${screen}"]`);
         await page.waitForTimeout(600);
+        if (screen === "website") await page.evaluate(() => document.querySelectorAll(".website-section").forEach((d) => { d.open = true; }));
       },
       async db() { return page.evaluate(() => window.__db); },
       async settle() { await page.waitForTimeout(900); },
@@ -196,6 +96,24 @@ function assert(cond, message) { if (!cond) throw new Error(message); }
   }
 
   const photo = { name: "p.png", mimeType: "image/png", buffer: PNG };
+
+  /* What a visitor sees on a public page with these tables. */
+  async function visit(file, tables, read) {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    await ctx.route(/cdn\.jsdelivr\.net/, (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: "" }));
+    await ctx.route(/fonts\.(googleapis|gstatic)|google|clarity|supabase\.co/, (r) => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
+    await ctx.route(/img\.test/, (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+    await ctx.addInitScript(`window.__SEED = ${JSON.stringify(tables)}; window.__NO_SESSION = true;`);
+    await ctx.addInitScript(STUB);
+    const page = await ctx.newPage();
+    await page.goto(base + "/" + file, { waitUntil: "load" });
+    await page.waitForTimeout(800);
+    const result = await read(page);
+    await ctx.close();
+    return result;
+  }
+  const row = (id, page, element_key, property, value) => ({ id, page, element_key, property, value });
+  const text = (page, selector) => page.locator(selector).first().innerText();
 
   await run("sign-in", async (page, h) => {
     await page.fill("#loginEmail", "owner@test.dev");
@@ -308,6 +226,39 @@ function assert(cond, message) { if (!cond) throw new Error(message); }
     assert((p.variants || []).length === 1 && (p.addons || []).length === 1 && (p.tags || []).length === 1, "variants, add-ons or tags lost");
   });
 
+  await run("product-sale-toggle", async (page, h) => {
+    await h.go("products");
+    await page.click('.edit-btn[data-id="1"]');
+    await page.waitForTimeout(500);
+    assert(await page.isChecked("#f-on-sale"), "On sale should be ticked for a product that has a sale price");
+    assert(await page.isVisible("#f-sale-price") && (await page.inputValue("#f-sale-price")) === "99", "sale price box should show 99");
+    assert(await page.isVisible("#f-on-sale"), "On sale tick should be visible without opening More options");
+    await page.uncheck("#f-on-sale");
+    assert(!(await page.isVisible("#f-sale-price")), "sale price box should hide when unticked");
+    await page.click("#saveBtn");
+    await page.waitForTimeout(1200);
+    assert((await h.db()).products.find((x) => x.id === 1).sale_price == null, "sale price should be cleared");
+
+    await page.click("#addProductBtn");
+    await page.fill("#f-name", "Sale Test");
+    await page.fill("#f-price", "50");
+    assert(!(await page.isChecked("#f-on-sale")) && !(await page.isVisible("#f-sale-price")), "a new product should start not on sale");
+    await page.check("#f-on-sale");
+    await page.click("#saveBtn");
+    await page.waitForTimeout(600);
+    assert(/sale price/i.test(await page.textContent("#formStatus")), "should ask for a sale price: " + (await page.textContent("#formStatus")));
+    assert(!(await h.db()).products.find((x) => x.name === "Sale Test"), "should not save without a sale price");
+    await page.fill("#f-sale-price", "60");
+    await page.click("#saveBtn");
+    await page.waitForTimeout(600);
+    assert(/lower/i.test(await page.textContent("#formStatus")), "should refuse a sale price above the price");
+    await page.fill("#f-sale-price", "40");
+    await page.click("#saveBtn");
+    await page.waitForTimeout(1500);
+    const p = (await h.db()).products.find((x) => x.name === "Sale Test");
+    assert(p && Number(p.sale_price) === 40, "sale price 40 not saved: " + (p && p.sale_price));
+  });
+
   await run("product-hide", async (page, h) => {
     await h.go("products");
     await page.evaluate(() => document.querySelector('.active-toggle[data-id="1"]').click());
@@ -343,6 +294,285 @@ function assert(cond, message) { if (!cond) throw new Error(message); }
     await page.click("#saveFaqBtn");
     await h.settle();
     assert((await h.db()).faq_items.some((f) => f.question === "Do you deliver?"), "question not saved");
+  });
+
+  const FAQ_EDITS = [row(1, "faq", "faq-q-1", "font-size", "30px"), row(2, "faq", "faq-q-2", "text", "Saved second question"), row(3, "faq", "faq-q-3", "hidden", "true")];
+  const faqLook = (page) => page.$$eval(".faq-list .faq-item", (items) => items.filter((d) => d.querySelector("summary").style.display !== "none").map((d) => ({
+    q: d.querySelector("summary").textContent.trim(), size: d.querySelector("summary").style.fontSize,
+    a: Array.from(d.querySelectorAll(".faq-answer p")).map((p) => p.textContent.replace(/\s+/g, " ").trim()), bold: d.querySelectorAll("strong").length, open: d.open
+  })));
+  await run("faq-copy-looks-the-same", async (page, h) => {
+    await h.go("website");
+    await page.click("#faqList .copy-website-btn");
+    await page.waitForTimeout(1500);
+    const db = await h.db();
+    assert(db.faq_items.length > 3, "questions not copied");
+    const before = await visit("faq.html", { faq_items: [], layout_overrides: FAQ_EDITS }, faqLook);
+    const after = await visit("faq.html", { faq_items: db.faq_items, layout_overrides: db.layout_overrides }, faqLook);
+    assert(before.some((i) => i.bold), "test page has no bold words");
+    assert(JSON.stringify(before) === JSON.stringify(after), "page differs after copying: " + JSON.stringify(before.find((b, i) => JSON.stringify(b) !== JSON.stringify(after[i]))) + " vs " + JSON.stringify(after.find((a, i) => JSON.stringify(a) !== JSON.stringify(before[i]))));
+  }, { seed: { faq_items: [], layout_overrides: FAQ_EDITS } });
+
+  await run("old-page-words-removed-on-save", async (page, h) => {
+    await h.go("website");
+    assert(/old@x\.test/.test(await text(page, "#web-contact .covering-note")), "contact note missing");
+    assert(/Old question words/.test(await text(page, "#faqList .covering-note")), "question note missing");
+    await page.click("#saveSettingsBtn");
+    await h.settle();
+    await page.click('#faqList .edit-btn[data-id="1"]');
+    await page.click("#saveFaqBtn");
+    await h.settle();
+    const db = await h.db();
+    assert(db.layout_overrides.length === 0, "old words still saved: " + JSON.stringify(db.layout_overrides));
+    assert(db.layout_overrides_history.length === 2, "removed words not recorded");
+    assert(!(await page.locator(".covering-note").count()), "note still showing");
+  }, { seed: { site_settings: [{ key: "contact_email", value: "new@x.test" }], layout_overrides: [row(1, "home", "footer-contact-email", "text", "old@x.test"), row(2, "faq", "faq-q:1", "text", "Old question words")] } });
+
+  await run("category-add-edit-delete", async (page, h) => {
+    await h.go("website");
+    assert(!(await page.locator("#categoryList .delete-btn").count()), "a built-in category can be deleted");
+    await page.fill("#cat-title", "Baby Shower");
+    await page.setInputFiles("#cat-photo", photo);
+    await page.click("#saveCategoryBtn");
+    await page.waitForTimeout(1500);
+    let added = (await h.db()).collections.find((c) => c.slug === "baby-shower");
+    assert(added && added.is_legacy === false && added.sort_order === 1 && /img\.test/.test(added.card_image_url), "category not added: " + JSON.stringify(added));
+    assert(await page.locator('#f-collection option[value="baby-shower"]').count(), "product form not told");
+    await page.locator("#categoryList .admin-item-row", { hasText: "Baby Shower" }).locator(".edit-btn").click();
+    await page.fill("#cat-tagline", "Little ones");
+    await page.click("#saveCategoryBtn");
+    await h.settle();
+    assert((await h.db()).collections.find((c) => c.slug === "baby-shower").tagline === "Little ones", "tagline not saved");
+    await page.locator("#categoryList .admin-item-row", { hasText: "Baby Shower" }).locator(".delete-btn").click();
+    await h.confirm(/Delete category/);
+    await h.settle();
+    assert(!(await h.db()).collections.some((c) => c.slug === "baby-shower"), "not deleted");
+  });
+
+  await run("category-copy", async (page, h) => {
+    await h.go("website");
+    await page.click("#categoryList .copy-website-btn");
+    await h.settle();
+    const cats = (await h.db()).collections;
+    assert(cats.map((c) => c.slug).join() === "anniversary,birthday,kids,other-occasions" && cats.every((c) => c.is_legacy), "wrong copy: " + JSON.stringify(cats));
+    const titles = await visit("index.html", { collections: cats }, (p) => p.$$eval(".shop-card h3", (n) => n.map((e) => e.textContent.trim())));
+    const builtIn = await visit("index.html", { collections: [] }, (p) => p.$$eval(".shop-card h3", (n) => n.map((e) => e.textContent.trim())));
+    assert(titles.join() === builtIn.join(), "home page cards differ: " + titles + " / " + builtIn);
+  }, { seed: { collections: [] } });
+
+  await run("menu-copy-add-check-hide", async (page, h) => {
+    await h.go("website");
+    await page.click("#menuList .copy-website-btn");
+    await h.settle();
+    const labels = (items) => items.map((n) => n.label).join();
+    const builtIn = await visit("index.html", { nav_items: [] }, (p) => p.$$eval("#navLinks a", (n) => n.map((a) => a.textContent.trim())));
+    assert(labels((await h.db()).nav_items) === builtIn.join(), "menu not copied");
+    await page.fill("#menu-label", "Bad");
+    await page.fill("#menu-href", "javascript:alert(1)");
+    await page.click("#saveMenuBtn");
+    await h.settle();
+    assert(!(await h.db()).nav_items.some((n) => n.label === "Bad"), "an unsafe link was saved");
+    assert(/https/.test(await page.locator("#menuStatus").innerText()), "refusal not explained");
+    await page.fill("#menu-label", "Gallery");
+    await page.fill("#menu-href", "gallery.html");
+    await page.click("#saveMenuBtn");
+    await h.settle();
+    await page.locator("#menuList .admin-item-row", { hasText: "Gallery" }).locator(".menu-visible").uncheck();
+    await h.settle();
+    const added = (await h.db()).nav_items.find((n) => n.label === "Gallery");
+    assert(added && added.visible === false && added.sort_order === builtIn.length, "link wrong: " + JSON.stringify(added));
+  });
+
+  await run("review-add-hide-feature-delete", async (page, h) => {
+    await h.go("website");
+    await page.fill("#rev-name", "Ann");
+    await page.fill("#rev-body", "Lovely balloons");
+    await page.selectOption("#rev-rating", "5");
+    await page.click("#saveReviewBtn");
+    await h.settle();
+    let r = (await h.db()).reviews[0];
+    assert(r && r.published === true && r.rating === 5 && r.source === "manual", "review not added: " + JSON.stringify(r));
+    const shown = await visit("index.html", { reviews: [r] }, (p) => p.locator("#reviews").innerText());
+    assert(/Lovely balloons/.test(shown), "review not on the website");
+    await page.uncheck("#reviewList .review-published");
+    await page.check("#reviewList .review-featured");
+    await h.settle();
+    r = (await h.db()).reviews[0];
+    assert(r.published === false && r.featured === true, "show/feature not saved");
+    await page.click("#reviewList .delete-btn");
+    await h.confirm(/Delete review/);
+    await h.settle();
+    assert((await h.db()).reviews.length === 0, "not deleted");
+  });
+
+  await run("balloon-colours", async (page, h) => {
+    await h.go("website");
+    await page.fill("#bal-name", "Blush");
+    await page.fill("#bal-hex", "#ffc0cb");
+    await page.click("#saveBalloonBtn");
+    await h.settle();
+    const palette = async () => JSON.parse(((await h.db()).site_settings.find((r) => r.key === "balloon_palette") || {}).value || "[]");
+    assert((await palette()).some((c) => c.name === "Blush" && c.hex === "#ffc0cb"), "colour not added");
+    await page.click("#balloonList .delete-btn");
+    await h.confirm(/Delete colour/);
+    await h.settle();
+    assert((await palette()).length === 0, "colour not removed");
+  });
+
+  await run("website-colours", async (page, h) => {
+    await h.go("website");
+    await page.fill("#t-theme_coral", "#336699");
+    await page.click("#saveThemeBtn");
+    await h.settle();
+    const get = async (k) => ((await h.db()).site_settings.find((r) => r.key === k) || {}).value;
+    assert((await get("theme_coral")) === "#336699", "colour not saved");
+    assert((await get("theme_brown")) === undefined, "an unchanged colour was saved");
+    await page.click("#resetThemeBtn");
+    await h.confirm(/Back to original/);
+    await h.settle();
+    assert((await get("theme_coral")) === "", "colour not reset");
+  });
+
+  /* ----- Edit website (the editor over the framed page) ----- */
+  const site = (page) => page.frameLocator("#peFrame");
+  const key = (page, k) => site(page).locator(`[data-edit-key="${k}"]`).first();
+  const boxText = (page) => page.locator("#peBox").innerText();
+  const act = (page, name) => page.click(`#peBox [data-act="${name}"]`);
+  async function ready(page) {
+    await page.waitForFunction(() => {
+      const f = document.getElementById("peFrame");
+      return f.contentDocument && f.contentDocument.documentElement && f.contentDocument.documentElement.dataset.siteReady && f.contentDocument.documentElement.hasAttribute("data-pe-on");
+    }, null, { timeout: 10000 });
+  }
+  /* A save reloads the framed page; wait for that, then for it to be ready. */
+  async function saved(page, name) {
+    await page.evaluate(() => { document.getElementById("peFrame").contentDocument.documentElement.dataset.old = "1"; });
+    await act(page, name);
+    await page.waitForFunction(() => { const d = document.getElementById("peFrame").contentDocument; return d && d.documentElement && !d.documentElement.dataset.old && d.documentElement.dataset.siteReady && d.documentElement.hasAttribute("data-pe-on"); }, null, { timeout: 10000 });
+    await page.waitForTimeout(300);
+  }
+  async function openEditor(page, h) {
+    await h.go("website");
+    await page.click("#editWebsiteBtn");
+    await ready(page);
+  }
+  const edits = async (h, k) => (await h.db()).layout_overrides.filter((r) => r.element_key === k);
+
+  await run("editor-words-save-and-undo", async (page, h) => {
+    await openEditor(page, h);
+    const original = (await key(page, "hero-subtext").innerText()).trim();
+    await key(page, "hero-subtext").click();
+    assert(/this page only/.test(await boxText(page)), "scope not said");
+    await page.fill("#peText", "Balloons made for you");
+    await saved(page, "save-text");
+    const row = (await edits(h, "hero-subtext"))[0];
+    assert(row && row.page === "home" && row.property === "text" && row.value === "Balloons made for you", "not saved: " + JSON.stringify(row));
+    assert((await h.db()).layout_overrides_history[0].old_value === null, "no history");
+    assert((await key(page, "hero-subtext").innerText()).trim() === "Balloons made for you", "page not showing the words");
+    assert((await visit("index.html", { layout_overrides: (await h.db()).layout_overrides }, (p) => text(p, '[data-edit-key="hero-subtext"]'))).trim() === "Balloons made for you", "visitor does not see it");
+    await page.locator('#peBox [data-act="undo"]').waitFor();
+    await saved(page, "undo");
+    assert((await edits(h, "hero-subtext")).length === 0, "undo left the words");
+    assert((await key(page, "hero-subtext").innerText()).trim() === original, "original words not back");
+  });
+
+  await run("editor-refuses-and-keeps-words", async (page, h) => {
+    await openEditor(page, h);
+    await key(page, "hero-subtext").click();
+    await page.fill("#peText", "   ");
+    await act(page, "save-text");
+    assert(/can.t be empty/.test(await boxText(page)), "empty words not explained");
+    await page.fill("#peText", "Kept words");
+    await page.evaluate(() => { window.__FAIL = { "layout_overrides_history:insert": "offline" }; });
+    await act(page, "save-text");
+    await h.settle();
+    assert(/offline/.test(await boxText(page)), "failure not explained: " + (await boxText(page)).replace(/\n/g, " | ") + " rows " + JSON.stringify(await edits(h, "hero-subtext")));
+    assert((await page.inputValue("#peText")) === "Kept words", "typed words lost");
+    assert((await edits(h, "hero-subtext")).length === 0, "saved without history");
+    await page.click("#peDone");
+    assert(await page.locator(".aui-backdrop").count(), "unsaved words thrown away without asking");
+    await h.confirm(/Cancel/);
+    assert((await page.inputValue("#peText")) === "Kept words", "words gone after Cancel");
+  });
+
+  await run("editor-shared-footer", async (page, h) => {
+    await openEditor(page, h);
+    await key(page, "footer-heading-follow").click();
+    assert(/every page/.test(await boxText(page)), "scope not said");
+    await page.fill("#peText", "Find us");
+    await saved(page, "save-text");
+    const row = (await edits(h, "footer-heading-follow"))[0];
+    assert(row && row.page === "*", "not saved for every page: " + JSON.stringify(row));
+    for (const file of ["about.html", "order.html"]) {
+      const words = await visit(file, { layout_overrides: (await h.db()).layout_overrides }, (p) => p.locator('[data-edit-key="footer-heading-follow"]').textContent());
+      assert(words === "Find us", file + " shows " + words);
+    }
+  });
+
+  await run("editor-photo", async (page, h) => {
+    await openEditor(page, h);
+    // The home photo sits behind the headline: click beside the words.
+    const hero = await key(page, "hero-mascot-img").boundingBox();
+    await page.mouse.click(hero.x + hero.width - 40, hero.y + hero.height / 2);
+    await page.locator("#peFile").waitFor();
+    await page.setInputFiles("#peFile", photo);
+    await page.fill("#peAlt", "A balloon arch");
+    await saved(page, "save-photo");
+    const row = (await edits(h, "hero-mascot-img"))[0];
+    assert(row && row.property === "image" && /img\.test/.test(row.value), "photo not saved: " + JSON.stringify(row));
+    assert((await h.db()).photo_meta.some((m) => m.alt === "A balloon arch" && m.url === row.value), "description not saved");
+    const src = await visit("index.html", { layout_overrides: (await h.db()).layout_overrides }, (p) => p.locator(".hero-photo-img").getAttribute("src"));
+    assert(src === row.value, "visitor sees " + src);
+  });
+
+  await run("editor-hide-and-show-section", async (page, h) => {
+    await openEditor(page, h);
+    await key(page, "best-sellers").click({ position: { x: 5, y: 5 } });
+    assert(/Hide section/.test(await boxText(page)), "no section box");
+    await saved(page, "hide");
+    assert((await edits(h, "best-sellers"))[0].value === "true", "not hidden");
+    assert(await key(page, "best-sellers").isVisible(), "hidden section should stay faded while editing");
+    await act(page, "cancel");
+    await page.click("#peDone");
+    assert(!(await key(page, "best-sellers").isVisible()), "Done should show what visitors see");
+    await page.click("#peDone");
+    await key(page, "best-sellers").click({ position: { x: 5, y: 5 } });
+    await saved(page, "show");
+    assert((await edits(h, "best-sellers"))[0].value === "false", "not shown again");
+  });
+
+  const LOOK = [row(1, "home", "footer-heading-follow", "font-size", "30px"), row(2, "about", "footer-heading-follow", "text-color", "rgb(1, 2, 3)")];
+  await run("editor-reset-look-and-undo", async (page, h) => {
+    await openEditor(page, h);
+    await key(page, "footer-heading-follow").click();
+    await page.locator('#peBox [data-act="reset-look"]').waitFor();
+    await saved(page, "reset-look");
+    assert((await edits(h, "footer-heading-follow")).length === 0, "look not removed from every page");
+    await page.locator('#peBox [data-act="undo"]').waitFor();
+    await saved(page, "undo");
+    assert((await edits(h, "footer-heading-follow")).map((r) => r.page + r.property).sort().join() === "aboutext-color,homefont-size".replace("aboutext", "abouttext"), "look not restored together");
+  }, { seed: { layout_overrides: LOOK } });
+
+  await run("editor-lists-links-and-pages", async (page, h) => {
+    await openEditor(page, h);
+    await key(page, "cart-btn").click();
+    assert(!(await page.locator("#peBox").isVisible()), "a fixed part opened a box");
+    await site(page).locator("#navLinks a").nth(1).click();
+    assert(/Menu/.test(await boxText(page)), "menu click does not say which list");
+    assert(await page.evaluate(() => document.getElementById("peFrame").contentWindow.location.pathname.endsWith("index.html")), "a link navigated while editing");
+    await act(page, "open-list");
+    await h.settle();
+    assert(!(await page.locator("#pageEditor").isVisible()) && await page.locator("#web-menu[open]").count(), "list not opened");
+    await page.click("#editWebsiteBtn");
+    await ready(page);
+    await page.selectOption("#pePage", "about.html");
+    await page.waitForFunction(() => /About/.test(document.getElementById("peTitle").textContent), null, { timeout: 10000 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await ready(page);
+    await site(page).locator('[data-edit-type="text"][data-pe="text"]').first().click();
+    const panel = await page.locator("#peBox").boundingBox();
+    assert(panel && Math.abs(panel.y + panel.height - 844) < 2 && panel.width === 390, "box not at the bottom on a phone: " + JSON.stringify(panel));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth) <= 390, "editor is wider than a phone");
   });
 
   await run("gallery-upload", async (page, h) => {
@@ -403,6 +633,7 @@ function assert(cond, message) { if (!cond) throw new Error(message); }
     for (const tab of ["website", "settings"]) assert(!(await page.locator(`#adminNav [data-tab="${tab}"]`).isVisible()), tab + " link shown to staff");
     await h.go("products");
     assert(await page.locator(".products-table .c-name").first().isVisible(), "staff can't see products");
+    assert(!(await page.locator("#editWebsiteBtn").isVisible()) && !(await page.locator("#pageEditor").isVisible()), "editor offered to staff");
     for (const sel of ["#addProductBtn", ".edit-btn", ".delete-btn", ".active-toggle"]) assert(!(await page.locator(sel).first().isVisible()), sel + " shown to staff");
     await h.openOrder("1");
     await page.selectOption("#odStatus", "contacted");

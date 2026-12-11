@@ -590,8 +590,6 @@ function isProductDetailOpen() {
 function openProductDetail(id, options) {
   const opts = options || {};
   const source = opts.source || "card";
-  // The page editor uses clicks on cards to select them.
-  if (source === "card" && document.body.classList.contains("edit-mode-active")) return false;
 
   const found = findProductWithCollection(id);
   if (!found) {

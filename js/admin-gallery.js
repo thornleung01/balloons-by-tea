@@ -23,7 +23,6 @@
     root.innerHTML = `
       <div class="gallery-admin-head">
         <div>
-          <h2>Gallery photos</h2>
           <p class="muted">Shown on the <a href="gallery.html" target="_blank" rel="noopener">past events page</a>.</p>
         </div>
       </div>
@@ -134,7 +133,7 @@
             <span class="toggle-switch"><input type="checkbox" class="gallery-active-toggle" data-id="${escapeHtml(g.id)}" aria-label="Show on gallery page" ${g.active !== false ? "checked" : ""}/><span class="toggle-slider"></span></span>
             <span class="site-switch-text">${g.active === false ? "Hidden" : "Showing"}</span>
           </label>
-          <button type="button" class="danger gallery-delete-btn" data-id="${escapeHtml(g.id)}">Remove</button>
+          <button type="button" class="btn btn-sm danger gallery-delete-btn" data-id="${escapeHtml(g.id)}">Delete</button>
         </div>
       </div>
     `).join("");
@@ -164,15 +163,15 @@
       const found = rowFor(del);
       if (!found) return;
       const name = found.item.caption ? `"${found.item.caption}"` : "this photo";
-      if (!(await adminConfirm({ title: `Remove ${name} from the gallery?`, message: "The photo file itself stays in your Library.", confirmLabel: "Remove from gallery", danger: true }))) return;
+      if (!(await adminConfirm({ title: `Delete ${name} from the gallery?`, message: "The photo file itself stays in your Library.", confirmLabel: "Delete photo", danger: true }))) return;
       del.disabled = true;
       const { error } = await mustAffect(getSupabaseClient().from(TABLE).delete().eq("id", found.item.id));
       if (error) {
         del.disabled = false;
-        setStatus("Couldn't remove: " + error.message, "error");
+        setStatus("Couldn't delete: " + error.message, "error");
         return;
       }
-      setStatus("Removed from the gallery.", "success");
+      setStatus("Deleted from the gallery.", "success");
       await loadList();
     }
   }

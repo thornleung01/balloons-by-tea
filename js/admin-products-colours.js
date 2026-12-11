@@ -199,5 +199,6 @@
   }
   (window.adminSessionHooks = window.adminSessionHooks || []).push(loadPalette);
 
-  window.ProductColours = { inject, load, read, state, inUse, stripHtml };
+  const reload = () => loadPalette(getSupabaseClient());
+  window.ProductColours = { inject, load, read, state, inUse, stripHtml, reload };
 })();

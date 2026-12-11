@@ -1,7 +1,49 @@
 /* The FAQ block on the Website screen (faq_items table). Uses helpers from
-   js/admin-core.js. */
+   js/admin-core.js and js/admin-website.js. */
 
 /* ===== FAQ items ===== */
+
+const faqCovering = (id) => coveringEdits(`faq-q:${id}`, "faq").concat(coveringEdits(`faq-a:${id}`, "faq"));
+
+async function copyFaqFromWebsite() {
+  await loadWebsiteEdits();
+  const doc = await readBuiltInPage("faq.html");
+  const words = (el) => el.textContent.replace(/\s+/g, " ").trim();
+  const built = [];
+  doc.querySelectorAll(".faq-list .faq-item").forEach((item) => {
+    const q = item.querySelector("summary");
+    const a = item.querySelector(".faq-answer");
+    const shown = (el) => savedPageValue("faq", el.dataset.editKey, "hidden") !== "true";
+    if (!shown(q) || !shown(a)) return;
+    item.querySelectorAll("strong").forEach((el) => { el.textContent = `**${el.textContent}**`; });
+    const savedQ = savedPageValue("faq", q.dataset.editKey, "text");
+    const savedA = savedPageValue("faq", a.dataset.editKey, "text");
+    built.push({
+      keys: [q.dataset.editKey, a.dataset.editKey],
+      row: {
+        question: (savedQ != null ? savedQ : words(q)).trim(),
+        answer: (savedA != null ? savedA : Array.from(a.querySelectorAll("p")).map(words).join("\n\n")).trim(),
+        is_open_default: item.hasAttribute("open")
+      }
+    });
+  });
+  // Saved sizes and colours move with each copied question.
+  const added = await insertIntoEmptyList("faq_items", built.map((b, i) => Object.assign({ sort_order: i }, b.row)));
+  const look = [];
+  added.forEach((row, i) => {
+    built[i].keys.forEach((oldKey, part) => {
+      const newKey = `${part ? "faq-a" : "faq-q"}:${row.id}`;
+      websiteEdits
+        .filter((r) => (r.page === "faq" || r.page === "*") && r.element_key === oldKey && WEBSITE_LOOK_PROPERTIES.includes(r.property))
+        .forEach((r) => look.push({ page: r.page, element_key: newKey, property: r.property, value: r.value }));
+    });
+  });
+  if (look.length) {
+    const { error } = await getSupabaseClient().from("layout_overrides").upsert(look, { onConflict: "page,element_key,property" });
+    if (error) adminToast("The questions were copied, but their saved sizes and colours were not: " + error.message, { kind: "error" });
+  }
+  await refreshFaqList();
+}
 
 let faqCache = [];
 let currentFaqEditId = null;
@@ -31,7 +73,7 @@ async function refreshFaqList() {
   const client = getSupabaseClient();
   const listEl = document.getElementById("faqList");
   if (!listEl.children.length) listEl.innerHTML = adminSkeletonList(3);
-  const { data, error } = await client.from("faq_items").select("*").order("sort_order", { ascending: true });
+  const [{ data, error }] = await Promise.all([client.from("faq_items").select("*").order("sort_order", { ascending: true }), loadWebsiteEdits()]);
   if (faqFormSnapshot === null) markFaqFormClean();
   if (error) {
     listEl.innerHTML = adminErrorHtml("Couldn't load the questions: " + error.message, "Try again");
@@ -40,7 +82,8 @@ async function refreshFaqList() {
   }
   faqCache = data || [];
   if (!faqCache.length) {
-    listEl.innerHTML = adminEmptyHtml("No questions yet", "Add the questions customers ask most, with a short answer. They appear on the public FAQ page.");
+    listEl.innerHTML = adminEmptyHtml("No questions in this list yet", "The website is showing its built-in questions.");
+    offerWebsiteCopy(listEl, copyFaqFromWebsite);
     return;
   }
 
@@ -52,7 +95,8 @@ async function refreshFaqList() {
       </div>
       <div class="admin-item-body">
         <div class="site-row-name">${escapeHtml(f.question)}${f.is_open_default ? ' <span class="a-badge a-badge--info">Open by default</span>' : ""}</div>
-        <div class="site-row-preview">${escapeHtml(String(f.answer || "").replace(/\s+/g, " ").trim())}</div>
+        <div class="site-row-preview">${escapeHtml(String(f.answer || "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim())}</div>
+        ${coveringNoteHtml(faqCovering(f.id))}
       </div>
       <div class="admin-item-actions">
         <button type="button" class="btn btn-sm edit-btn" data-id="${f.id}">Edit</button>
@@ -135,6 +179,8 @@ async function handleSaveFaq(e) {
     }
     if (error) throw error;
 
+    const coverError = currentFaqEditId ? await removeWebsiteEdits(faqCovering(currentFaqEditId)) : null;
+    if (coverError) throw new Error("Saved, but the older words on the page are still on top: " + coverError.message);
     const message = currentFaqEditId ? "Question saved." : "Question added.";
     resetFaqForm();
     statusEl.textContent = message;

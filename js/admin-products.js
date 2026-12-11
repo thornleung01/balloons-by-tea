@@ -217,7 +217,7 @@ function renderProductList() {
         <td class="c-category">${escapeHtml(collectionTitle(item.collection))}</td>
         <td class="c-price">${productPriceText(item)}</td>
         <td class="c-on"><label class="check"><input type="checkbox" class="active-toggle" data-id="${id}" aria-label="Show ${name} on site" ${item.active !== false ? "checked" : ""}/> ${item.active === false ? "Hidden" : "Shown"}</label></td>
-        <td class="c-actions"><button type="button" class="link edit-btn" data-id="${id}" aria-label="Edit ${name}">Edit</button> <button type="button" class="link delete-btn" data-id="${id}" aria-label="Delete ${name}">Delete</button></td>
+        <td class="c-actions"><button type="button" class="btn btn-sm edit-btn" data-id="${id}" aria-label="Edit ${name}">Edit</button> <button type="button" class="btn btn-sm danger delete-btn" data-id="${id}" aria-label="Delete ${name}">Delete</button></td>
       </tr>`;
     }).join("")}</tbody>
   </table>`;

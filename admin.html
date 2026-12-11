@@ -6,6 +6,9 @@
 <meta name="robots" content="noindex, nofollow"/>
 <title>Admin | Balloons by Tea</title>
 <meta name="color-scheme" content="light"/>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/BlueWinter.otf" as="font" type="font/otf" crossorigin>
 <link rel="stylesheet" href="css/admin.css"/>
 </head>
 <body class="admin-body">
@@ -223,11 +226,12 @@
       </div>
     </div>
 
-    <!-- Website: js/admin-settings.js, js/admin-faq.js, js/admin-gallery.js -->
+    <!-- Website: one folded section per list; js/admin-website.js is shared -->
     <div id="websitePanel" class="narrow" hidden>
       <h1>Website</h1>
-      <section class="block">
-        <h2>Contact details</h2>
+      <p><button type="button" class="btn btn-primary" id="editWebsiteBtn">Edit website</button> <span class="muted">Change words and photos on the page itself.</span></p>
+      <details class="fold website-section" id="web-contact">
+        <summary>Contact details</summary>
         <form id="settingsForm" novalidate>
             <div class="field"><label for="s-contact_phone">Phone</label><input id="s-contact_phone" name="contact_phone" type="tel" autocomplete="off"/></div>
             <div class="field"><label for="s-contact_email">Email</label><input id="s-contact_email" name="contact_email" type="email" autocomplete="off"/></div>
@@ -245,14 +249,14 @@
             <div class="form-status" id="settingsFormStatus" role="status" aria-live="polite"></div>
           </div>
         </form>
-      </section>
-      <section class="block">
-        <h2>Questions and answers (FAQ)</h2>
+      </details>
+      <details class="fold website-section" id="web-faq">
+        <summary>Questions and answers (FAQ)</summary>
         <div id="faqList"></div>
         <form id="faqForm" novalidate>
           <h3 id="faqFormTitle">Add question</h3>
           <div class="field"><label for="fq-question">Question</label><input id="fq-question" name="question" type="text" required/></div>
-          <div class="field"><label for="fq-answer">Answer</label><textarea id="fq-answer" name="answer" rows="4" required></textarea></div>
+          <div class="field"><label for="fq-answer">Answer</label><textarea id="fq-answer" name="answer" rows="4" required></textarea><p class="muted">Leave an empty line between paragraphs. Put **two stars** around words to make them bold.</p></div>
           <details class="fold">
             <summary>More options</summary>
             <div class="field"><label for="fq-sort">Order (lower comes first)</label><input id="fq-sort" name="sort_order" type="number" step="1" min="0" value="0"/></div>
@@ -264,8 +268,86 @@
             <div class="form-status" id="faqFormStatus" role="status" aria-live="polite"></div>
           </div>
         </form>
-      </section>
-      <section class="block" id="galleryAdmin"></section>
+      </details>
+      <details class="fold website-section" id="web-gallery">
+        <summary>Gallery</summary>
+        <section id="galleryAdmin"></section>
+      </details>
+      <details class="fold website-section" id="web-categories">
+        <summary>Categories</summary>
+        <div id="categoryList"></div>
+        <form id="categoryForm" novalidate>
+          <h3 id="categoryFormTitle">Add category</h3>
+          <div class="field"><label for="cat-title">Name</label><input id="cat-title" type="text" required maxlength="80"/></div>
+          <div class="field"><label for="cat-tagline">Tagline (shown under the name)</label><input id="cat-tagline" type="text" maxlength="200"/></div>
+          <div class="field"><label for="cat-photo">Photo</label><input id="cat-photo" type="file" accept="image/*"/></div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="saveCategoryBtn">Add category</button>
+            <button type="button" class="btn" id="cancelCategoryBtn" hidden>Cancel</button>
+            <div class="form-status" id="categoryStatus" role="status" aria-live="polite"></div>
+          </div>
+        </form>
+      </details>
+      <details class="fold website-section" id="web-menu">
+        <summary>Menu</summary>
+        <div id="menuList"></div>
+        <form id="menuForm" novalidate>
+          <h3 id="menuFormTitle">Add menu link</h3>
+          <div class="field"><label for="menu-label">Words in the menu</label><input id="menu-label" type="text" required maxlength="40"/></div>
+          <div class="field"><label for="menu-href">Link</label><input id="menu-href" type="text" required list="menuPages"/><p class="muted">One of your pages, such as faq.html, or a link starting with https://</p></div>
+          <datalist id="menuPages"><option value="index.html"></option><option value="all-products.html"></option><option value="custom-order.html"></option><option value="gallery.html"></option><option value="about.html"></option><option value="faq.html"></option></datalist>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="saveMenuBtn">Add link</button>
+            <button type="button" class="btn" id="cancelMenuBtn" hidden>Cancel</button>
+            <div class="form-status" id="menuStatus" role="status" aria-live="polite"></div>
+          </div>
+        </form>
+      </details>
+      <details class="fold website-section" id="web-reviews">
+        <summary>Customer reviews</summary>
+        <div id="reviewList"></div>
+        <form id="reviewForm" novalidate>
+          <h3 id="reviewFormTitle">Add review</h3>
+          <div class="field"><label for="rev-name">Customer name</label><input id="rev-name" type="text" required maxlength="120"/></div>
+          <div class="field"><label for="rev-body">What they said</label><textarea id="rev-body" rows="4" required maxlength="1500"></textarea></div>
+          <div class="field"><label for="rev-rating">Stars</label><select id="rev-rating"><option value="">No stars</option><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></div>
+          <div class="field"><label for="rev-detail">About them (optional, such as their town)</label><input id="rev-detail" type="text" maxlength="160"/></div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="saveReviewBtn">Add review</button>
+            <button type="button" class="btn" id="cancelReviewBtn" hidden>Cancel</button>
+            <div class="form-status" id="reviewStatus" role="status" aria-live="polite"></div>
+          </div>
+        </form>
+      </details>
+      <details class="fold website-section" id="web-colours">
+        <summary>Balloon colours</summary>
+        <div id="balloonList"></div>
+        <form id="balloonForm" novalidate>
+          <h3 id="balloonFormTitle">Add colour</h3>
+          <div class="field"><label for="bal-name">Name</label><input id="bal-name" type="text" required maxlength="40"/></div>
+          <div class="field"><label for="bal-hex">Colour</label><input id="bal-hex" type="color" value="#ff7f7f"/></div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="saveBalloonBtn">Add colour</button>
+            <button type="button" class="btn" id="cancelBalloonBtn" hidden>Cancel</button>
+            <div class="form-status" id="balloonStatus" role="status" aria-live="polite"></div>
+          </div>
+        </form>
+      </details>
+      <details class="fold website-section" id="web-theme">
+        <summary>Website colours</summary>
+        <form id="themeForm" novalidate>
+          <div class="field"><label for="t-theme_coral">Buttons and accents</label><input id="t-theme_coral" type="color"/></div>
+          <div class="field"><label for="t-theme_blush">Soft pink</label><input id="t-theme_blush" type="color"/></div>
+          <div class="field"><label for="t-theme_baby_blue">Soft blue</label><input id="t-theme_baby_blue" type="color"/></div>
+          <div class="field"><label for="t-theme_soft_yellow">Soft yellow</label><input id="t-theme_soft_yellow" type="color"/></div>
+          <div class="field"><label for="t-theme_brown">Text</label><input id="t-theme_brown" type="color"/></div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="saveThemeBtn" disabled>Save colours</button>
+            <button type="button" class="btn" id="resetThemeBtn" disabled>Back to original</button>
+            <div class="form-status" id="themeStatus" role="status" aria-live="polite"></div>
+          </div>
+        </form>
+      </details>
     </div>
 
     <!-- Settings: one block per script; account blocks are added by
@@ -281,6 +363,21 @@
 
 </main>
 
+<!-- Edit website: js/page-editor.js -->
+<div id="pageEditor" hidden>
+  <div class="pe-bar">
+    <strong id="peTitle">Editing</strong>
+    <label class="inline">Page <select id="pePage"></select></label>
+    <span class="muted" id="peHint"></span>
+    <span class="pe-bar-end">
+      <button type="button" class="btn btn-sm" id="peBack">Back to admin</button>
+      <button type="button" class="btn btn-sm btn-primary" id="peDone">Done</button>
+    </span>
+  </div>
+  <iframe id="peFrame" title="Your website" src="about:blank"></iframe>
+  <div id="peBox" role="dialog" aria-label="Change this" hidden></div>
+</div>
+
 <script src="js/products.js"></script>
 <script>window.COLLECTIONS = COLLECTIONS;</script>
 <script src="js/catalog.js"></script>
@@ -290,6 +387,7 @@
 <script src="js/colours.js"></script>
 <script src="js/admin-core.js"></script>
 <script src="js/admin-ui.js"></script>
+<script src="js/admin-website.js"></script>
 <script>
 /* Safety net: if js/admin-ui.js failed to load, fall back to the browser's own dialogs so nothing breaks. */
 (function () {
@@ -315,5 +413,10 @@
 <script src="js/admin-delivery-areas.js"></script>
 <script src="js/admin-checkout-rules.js"></script>
 <script src="js/admin-gallery.js"></script>
+<script src="js/admin-categories.js"></script>
+<script src="js/admin-menu.js"></script>
+<script src="js/admin-reviews.js"></script>
+<script src="js/admin-colours.js"></script>
+<script src="js/page-editor.js"></script>
 </body>
 </html>

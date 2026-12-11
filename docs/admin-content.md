@@ -44,9 +44,7 @@ on `document` whenever its dirty state may have changed.
 `js/site-content.js` applies the draft only when that parameter is present and
 the draft is under 2 hours old, and shows a "Preview - not saved" ribbon.
 Large staged photos (over about 2.5 MB as data URLs) are skipped; they appear
-after saving. "Edit on page" opens `index.html?edit=1`; site-content.js clicks
-the existing edit-mode toggle once it exists (it only exists for a logged-in
-admin), so nobody else sees anything.
+after saving.
 
 ## Version history (Settings and FAQ)
 
@@ -60,7 +58,7 @@ writes it back and records itself as a new version.
 
 Notes: only keys this form manages are snapshotted or restored (other keys such
 as `msg_template_*` are never touched). Restoring a deleted FAQ question
-re-creates it with a new id, so any on-page edit-mode tweak attached to the
+re-creates it with a new id, so any saved page edit attached to the
 old id does not come back. This is separate from any audit log.
 
 ## SEO per page

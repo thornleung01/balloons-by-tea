@@ -1826,7 +1826,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   })();
   const siteContentPromise = typeof loadSiteContent === "function" ? loadSiteContent() : Promise.resolve(false);
-  const layoutOverridesPromise = typeof loadLayoutOverrides === "function" ? loadLayoutOverrides() : Promise.resolve(false);
+  // Saved website changes go on as soon as they arrive, so a replaced photo
+  // or headline does not wait for the product list. Applied again below.
+  const layoutOverridesPromise = typeof loadLayoutOverrides === "function"
+    ? loadLayoutOverrides().then((loaded) => { applyLayoutOverrides(); return loaded; })
+    : Promise.resolve(false);
   const reviewCarouselPromise = typeof initReviewCarousel === "function" ? initReviewCarousel(siteContentPromise) : Promise.resolve();
 
   await catalogLoadPromise;
@@ -1850,10 +1854,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   initAddressLocation();
   initCustomOrderForm();
   if (typeof applyLayoutOverrides === "function") applyLayoutOverrides();
-  if (typeof initEditMode === "function") initEditMode();
   // Product detail hook (js/product-detail.js): open a ?product= deep link
   // now that the catalog has loaded and the grids are rendered.
   if (typeof initProductDetail === "function") initProductDetail();
   await reviewCarouselPromise;
   updateCartBadge();
+  // The admin's page editor waits for this before it reads the page.
+  document.documentElement.dataset.siteReady = "1";
 });

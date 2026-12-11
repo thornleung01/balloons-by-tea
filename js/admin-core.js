@@ -680,10 +680,12 @@ async function uploadSiteImage(client, file, compressOptions, folder) {
 /* ===== Website and Settings =====
    Each screen holds a few independent blocks, one script apiece. Those load
    after this one, so their functions are looked up when the screen opens. */
+const WEBSITE_LOADERS = ["loadSettingsIntoForm", "refreshFaqList", "refreshGalleryAdmin", "refreshCategoryList", "refreshMenuList", "refreshReviewList", "refreshBalloonColours", "refreshThemeColours"];
 registerAdminTab("website", { panelId: "websitePanel", ownerOnly: true, onEnter: () => {
-  loadSettingsIntoForm();
-  refreshFaqList();
-  window.refreshGalleryAdmin();
+  // Each block on its own, so one broken list doesn't leave the rest empty.
+  WEBSITE_LOADERS.forEach((name) => {
+    try { window[name](); } catch (err) { console.error(err); }
+  });
 } });
 registerAdminTab("settings", { panelId: "settingsPanel", ownerOnly: true, onEnter: () => {
   window.refreshDeliveryAreaAdmin();

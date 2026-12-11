@@ -29,7 +29,27 @@ row stays in the database with `deleted_at` set.
 
 ## Website
 
-Contact details and social links, FAQ questions, and gallery photos.
+**Edit website** shows your page inside the admin. Click words or a photo to
+change it, or the background of a section to hide it. Changing the header,
+footer or logo changes every page. Anything that comes from a list says which
+one. Every change can be undone from the same box. **Done** shows the page as
+visitors see it. Only the owner can edit.
+
+Below it, one folded block per list:
+
+- **Contact details**: phone, email, WhatsApp, social links.
+- **Questions and answers**: put `**two stars**` around words to make them bold.
+- **Gallery** photos.
+- **Categories**: name, tagline, photo, order. The four built-in ones can't be
+  deleted; an added one can when no product uses it.
+- **Menu**: words, link (your own pages or `https://`), show or hide, order.
+- **Customer reviews**: add, show or hide, feature, delete.
+- **Balloon colours**: the choices you can tick on a product.
+- **Website colours**: five colours, with **Back to original**.
+
+While the questions, categories or menu list is empty the website shows its
+built-in ones. **Copy what is on the website now** fills the list with them, so
+adding one doesn't replace the rest.
 
 ## Settings
 
@@ -42,8 +62,6 @@ The data is still in the database. Change it in the Supabase dashboard if you
 need to.
 
 - Reports, overview, calendar, customers, activity log, staff logins
-- Editors for page text, theme, top menu, categories, reviews and the colour
-  list
 - Editors for e-transfer payment instructions, new-order email settings and
   e-transfer matching
 - Restoring from a backup (downloading one still works)
@@ -57,16 +75,24 @@ need to.
 | `js/admin-core.js` | Sign-in, the four screens, shared helpers |
 | `js/admin-orders.js`, `js/admin-payments.js`, `js/admin-payments-core.js` | Orders and payments |
 | `js/admin-products*.js` | Products |
-| `js/admin-settings.js`, `js/admin-faq.js`, `js/admin-gallery.js` | Website |
+| `js/page-editor.js` | Edit website |
+| `js/admin-website.js` | Shared by the Website lists |
+| `js/admin-settings.js`, `js/admin-faq.js`, `js/admin-gallery.js`, `js/admin-categories.js`, `js/admin-menu.js`, `js/admin-reviews.js`, `js/admin-colours.js` | Website lists |
 | `js/admin-delivery-areas.js`, `js/admin-availability.js`, `js/admin-checkout-rules.js`, `js/admin-auth-extras.js`, `js/admin-backup.js` | Settings |
 | `js/admin-ui.js` | Pop-up questions and short messages |
 
 ## Checking changes
 
-Both need Playwright (set `PW_PATH` to its folder) and use a stand-in database,
+They need Playwright (set `PW_PATH` to its folder) and use a stand-in database,
 so try anything important on the real site too.
 
 ```
 node scripts/admin-flows-check.js    # does every action still save correctly?
 node scripts/admin-visual-check.js   # screenshots, text contrast, sideways scrolling
+node scripts/public-pages-check.js   # do saved changes show for visitors?
+node scripts/check-editable.js       # is every word and photo editable somewhere?
 ```
+
+A new word or picture on a public page needs one of: `data-edit-key` with
+`data-edit-type="text"` or `"image"`, `data-edit-list="…"`, or
+`data-edit-fixed`. `check-editable.js` fails until it has one.
