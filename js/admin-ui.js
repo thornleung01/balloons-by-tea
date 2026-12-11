@@ -7,7 +7,7 @@
    window.adminAlert(message, {title}) -> Promise<void>
 
    All text is set with textContent (never innerHTML), so it is safe to pass
-   user data (names, error messages). Styles: css/admin-ui.css.
+   user data (names, error messages). Styles: css/admin.css.
    If this file fails to load, admin.html defines native-dialog fallbacks. */
 (function () {
   "use strict";

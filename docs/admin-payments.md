@@ -1,5 +1,7 @@
 # Payments and quote follow-ups (admin)
 
+> **Note:** this was written for the previous admin page. Screens it mentions may be gone; the current ones are in [admin.md](admin.md). The database parts still apply.
+
 Keeps track of e-transfers and cash, matches e-transfers to orders by a short reference, and reminds you to chase quotes that went quiet.
 
 ## One-time setup (2 minutes)

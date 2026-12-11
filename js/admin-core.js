@@ -8,188 +8,30 @@
 
   The admin page is split into classic scripts that share one global scope
   (top-level functions and `let`s are visible to every later script), loaded
-  in this order by admin.html:
-    js/admin-core.js         shared helpers, auth, tab registry, init hooks,
-                             image compression, photo preview lightbox
-    js/admin-collections.js  Categories tab + collectionsCache
-    js/admin-products.js     Products tab (list, form, bulk actions, photos)
-    js/admin-library.js      Photo library tab + picker modal + unused scan
-    js/admin-nav.js          Nav tab
-    js/admin-faq.js          FAQ tab
-    js/admin-settings.js     Settings tab
-    js/admin-orders.js       Orders tab
-    js/admin-analytics.js    Analytics tab
-    js/admin-backup.js, js/admin-availability.js,
-    js/admin-delivery-areas.js, js/admin-gallery.js  (IIFE modules)
-    js/admin-overview.js     Overview (default landing) tab
+  in the order admin.html lists them. Four screens: Orders, Products, Website,
+  Settings (see docs/admin.md).
 
   How a feature file hooks in:
-    registerAdminTab(key, { btnId, panelId, onEnter, section, subLabel,
-        subOrder, badgeId, ... })                      — adds a tab (a sub-tab
-        of one of the five sections); the nav is built from the registry
-        (see "Tab registry" below and docs/admin-navigation.md)
-    adminNavigate(tab, params) / switchTab(tab, params) — deep link;
-        params reach the tab's onEnter(params) and the URL hash
-    registerAdminTabParamHandler(key, fn(params))      — prepare a tab for
-        deep-link params before its onEnter runs
-    setTabBadge(key, n)                                — tab count badge
-    onAdminInit((client) => { ...addEventListener... }) — wires its DOM,
-        run once on DOMContentLoaded, only when Supabase is configured,
-        before the login session is checked
-    registerAdminDirtyCheck(() => boolean)             — unsaved-changes
-        check used by Log out and the beforeunload prompt
+    registerAdminTab(key, { panelId, onEnter, ownerOnly })   — a screen
+    adminNavigate(key, params) / switchTab(key, params)      — go to it;
+        params reach onEnter(params) and the URL hash (#orders?orderId=1)
+    onAdminInit((client) => { ... })   — wire the DOM, run once before the
+        login session is checked
+    registerAdminDirtyCheck(() => boolean)   — unsaved-changes check used by
+        Log out and the beforeunload prompt
 */
 
 /* ===== Registries (tabs, init hooks, unsaved-changes checks) ===== */
 
-/* ===== Tab registry + navigation shell =====
-   Five SECTIONS (Home, Orders, Products, Website, Settings), each with
-   SUB-TABS. A "tab" is still one panel with a key (#orders, #trash ...):
-   every tab belongs to a section and shows up as a sub-tab button under it.
-   The nav is BUILT FROM THIS REGISTRY by renderAdminNav(): the desktop
-   sidebar and the phone bottom bar list only the sections; the sub-tabs
-   render in #adminSubnav at the top of the content (hidden when a section
-   has fewer than two visible sub-tabs). See docs/admin-navigation.md.
-
-   key -> { btnId, panelId, onEnter, section, subLabel, subOrder, label, icon,
-            badgeId, rollup, ownerOnly }.
-
-   Options (all optional except panelId):
-     btnId     id for the sub-tab button. Reused if an element with that id is
-               already in the page, otherwise created. Default `tab<Key>Btn`.
-     panelId   id of the panel element (role=tabpanel is added to it). Several
-               tabs may share one panel (site / business / account all show
-               #settingsPanel).
-     onEnter   (params, { from }) => void, run every time the tab is shown.
-               `params` is the object passed to switchTab/adminNavigate, or
-               parsed from the URL hash (#orders?status=new), or undefined.
-               `from` is the previous tab key (or null).
-     section   "home" | "orders" | "products" | "website" | "settings".
-               Tabs without a section (and with no known legacy `group`) go
-               into Settings so a forgotten tab still shows up.
-     subLabel  short text of the sub-tab button. Falls back to `label`, then
-               the key capitalised.
-     subOrder  sort position inside the section (lower first).
-     label     legacy / long name (kept as a fallback for subLabel).
-     group     legacy: only honoured when it names a section.
-     icon      a key of ADMIN_ICONS (kept for future use; sections own the icons).
-     order     legacy alias of subOrder.
-     badgeId   id of a count badge <span> in the sub-tab button. Set it with
-               setTabBadge(key, n) (or write to the element directly, as
-               js/admin-orders.js does with #ordersBadge). The counts add up
-               onto the section's sidebar / bottom bar badge automatically.
-     rollup    false = the badge shows on the sub-tab only, not on the section
-               (Deleted items use this).
-     ownerOnly true = hidden from staff logins (body.role-staff). Default:
-               true for the Website and Settings sections, false elsewhere. */
+/* ===== Screens =====
+   One button per screen in #adminNav (admin.html). */
 const TABS = {};
-
-/* The five sections, in one place. */
-const ADMIN_SECTIONS = [
-  { id: "home", label: "Home", icon: "home", order: 0 },
-  { id: "orders", label: "Orders", icon: "receipt", order: 10 },
-  { id: "products", label: "Products", icon: "box", order: 20 },
-  { id: "website", label: "Website", icon: "globe", order: 30 },
-  { id: "settings", label: "Settings", icon: "gear", order: 40 }
-];
-
-/* Old keys that still work (hash links, adminNavigate callers). */
-const ADMIN_TAB_ALIASES = { settings: "business" };
-
-/* Section / label / order for the tabs registered by files that predate the
-   sections (their registerAdminTab calls only pass btnId/panelId/onEnter).
-   For a known key this table wins, so the labels and places stay in one
-   spot; an unknown key uses what its registerAdminTab call passes. */
-const ADMIN_TAB_DEFAULTS = {
-  overview:    { section: "home",     subLabel: "Overview",       subOrder: 0, icon: "home" },
-  analytics:   { section: "home",     subLabel: "Reports",        subOrder: 10, icon: "chart", ownerOnly: true },
-  orders:      { section: "orders",   subLabel: "Orders",         subOrder: 0, icon: "receipt", badgeId: "ordersBadge" },
-  customers:   { section: "orders",   subLabel: "Customers",      subOrder: 10, icon: "users" },
-  products:    { section: "products", subLabel: "Items",          subOrder: 0, icon: "box" },
-  collections: { section: "products", subLabel: "Categories",     subOrder: 10, icon: "folder", ownerOnly: true },
-  library:     { section: "products", subLabel: "Photos",         subOrder: 20, icon: "image", ownerOnly: true },
-  trash:       { section: "products", subLabel: "Deleted",        subOrder: 30, icon: "trash", ownerOnly: true, rollup: false },
-  site:        { section: "website",  subLabel: "Pages and look", subOrder: 0, icon: "globe" },
-  gallery:     { section: "website",  subLabel: "Gallery",        subOrder: 10, icon: "camera" },
-  reviews:     { section: "website",  subLabel: "Reviews",        subOrder: 20, icon: "star" },
-  faq:         { section: "website",  subLabel: "FAQ",            subOrder: 30, icon: "help" },
-  nav:         { section: "website",  subLabel: "Menu",           subOrder: 40, icon: "list" },
-  business:    { section: "settings", subLabel: "Business",       subOrder: 0, icon: "gear" },
-  delivery:    { section: "settings", subLabel: "Delivery",       subOrder: 10, icon: "truck" },
-  account:     { section: "settings", subLabel: "Account and backup", subOrder: 20, icon: "gear" },
-  activity:    { section: "settings", subLabel: "Activity",       subOrder: 30, icon: "clock" }
-};
-
-/* 24x24 stroke icons (currentColor). Feature files may add their own:
-   ADMIN_ICONS.trash = '<path .../>' before DOMContentLoaded. */
-const ADMIN_ICONS = {
-  home: '<path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/>',
-  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
-  tag: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/>',
-  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
-  chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-  truck: '<path d="M2 6h12v10H2zM14 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
-  box: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/>',
-  folder: '<path d="M3 6h6l2 2h10v11H3z"/>',
-  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-9 9"/>',
-  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
-  list: '<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
-  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>',
-  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
-  dot: '<circle cx="12" cy="12" r="3"/>'
-};
-
-function adminIconSvg(name, size) {
-  const s = size || 18;
-  return `<svg class="admin-icon" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ADMIN_ICONS[name] || ADMIN_ICONS.dot}</svg>`;
-}
-
-let adminTabRegisterCount = 0;
-let adminNavBuilt = false;
 let currentAdminTab = null;
-const adminLastTabInSection = {};
-const adminTabParamHandlers = {};
 let adminLastRoutedHash = null;
 
 function registerAdminTab(key, opts) {
-  if (TABS[key] || ADMIN_TAB_ALIASES[key]) throw new Error(`Admin tab "${key}" is registered twice`);
-  const o = opts || {};
-  const d = ADMIN_TAB_DEFAULTS[key] || {};
-  const known = (id) => ADMIN_SECTIONS.some((s) => s.id === id);
-  const section = known(d.section) ? d.section : known(o.section) ? o.section : known(o.group) ? o.group : "settings";
-  const label = o.label != null ? o.label : null;
-  TABS[key] = {
-    btnId: o.btnId || `tab${key.charAt(0).toUpperCase()}${key.slice(1)}Btn`,
-    panelId: o.panelId,
-    onEnter: o.onEnter,
-    section,
-    group: section, // legacy name
-    subLabel: d.subLabel || o.subLabel || label || (key.charAt(0).toUpperCase() + key.slice(1)),
-    subOrder: d.subOrder != null ? d.subOrder : o.subOrder != null ? o.subOrder : o.order != null ? o.order : 100 + adminTabRegisterCount,
-    label,
-    icon: d.icon || o.icon || "dot",
-    badgeId: d.badgeId || (o.badgeId != null ? o.badgeId : null),
-    rollup: d.rollup != null ? !!d.rollup : o.rollup != null ? !!o.rollup : true,
-    ownerOnly: d.ownerOnly != null ? !!d.ownerOnly : o.ownerOnly != null ? !!o.ownerOnly : (section === "website" || section === "settings"),
-    seq: adminTabRegisterCount++
-  };
-  if (adminNavBuilt) renderAdminNav();
-}
-
-/* Lets a file prepare a tab for deep-link params before its onEnter runs,
-   without having to own that tab's registerAdminTab() call (e.g. the
-   Overview sets the Orders status filter). fn(params) runs only when
-   params is a non-empty object. */
-function registerAdminTabParamHandler(key, fn) {
-  const k = ADMIN_TAB_ALIASES[key] && !TABS[key] ? ADMIN_TAB_ALIASES[key] : key;
-  (adminTabParamHandlers[k] || (adminTabParamHandlers[k] = [])).push(fn);
-}
-
-/* "settings" -> "business"; a registered key stays itself; unknown -> null. */
-function adminResolveTab(key) {
-  if (TABS[key]) return key;
-  const a = ADMIN_TAB_ALIASES[key];
-  return a && TABS[a] ? a : null;
+  if (TABS[key]) throw new Error(`Admin tab "${key}" is registered twice`);
+  TABS[key] = { panelId: opts.panelId, onEnter: opts.onEnter, ownerOnly: !!opts.ownerOnly };
 }
 
 function adminIsStaff() {
@@ -197,264 +39,54 @@ function adminIsStaff() {
 }
 
 function adminTabAllowed(key) {
-  const t = TABS[key];
-  return !!t && !(t.ownerOnly && adminIsStaff());
+  return !!TABS[key] && !(TABS[key].ownerOnly && adminIsStaff());
 }
 
-function adminDefaultTab() {
-  if (TABS.overview && adminTabAllowed("overview")) return "overview";
-  return adminSortedTabKeys().find(adminTabAllowed) || null;
-}
-
-/* Sections that have at least one registered tab, in order. */
-function adminSectionList() {
-  return ADMIN_SECTIONS
-    .filter((s) => Object.keys(TABS).some((k) => TABS[k].section === s.id))
-    .sort((a, b) => a.order - b.order);
-}
-
-function adminTabsInSection(sectionId) {
-  return Object.keys(TABS)
-    .filter((k) => TABS[k].section === sectionId)
-    .sort((a, b) => (TABS[a].subOrder - TABS[b].subOrder) || (TABS[a].seq - TABS[b].seq));
-}
-
-function adminSortedTabKeys() {
-  return adminSectionList().flatMap((s) => adminTabsInSection(s.id));
-}
-
-/* Builds (or rebuilds, idempotently) the section buttons in #adminTabList
-   and #adminBottomBar and the sub-tab buttons in #adminSubnav from TABS. */
-function renderAdminNav() {
-  const list = document.getElementById("adminTabList");
-  if (!list) return;
-  adminNavBuilt = true;
-  const sections = adminSectionList();
-  const sectionBtn = (cls, s, iconSize) => `
-      <button type="button" class="${cls}" data-section="${escapeHtml(s.id)}">
-        <span class="admin-section-icon">${adminIconSvg(s.icon, iconSize)}<span class="a-badge a-badge--count admin-tab-badge admin-section-badge" hidden></span></span>
-        <span class="admin-section-label">${escapeHtml(s.label)}</span>
-      </button>`;
-
-  list.innerHTML = sections.map((s) => sectionBtn("admin-section-btn", s, 20)).join("");
-  const bottom = document.getElementById("adminBottomBar");
-  if (bottom) bottom.innerHTML = sections.map((s) => sectionBtn("admin-bottom-btn", s, 22)).join("");
-  document.querySelectorAll("#adminTabList .admin-section-btn, #adminBottomBar .admin-bottom-btn").forEach((btn) => {
-    btn.addEventListener("click", () => adminOpenSection(btn.dataset.section));
+function adminSyncNavState() {
+  document.querySelectorAll("#adminNav [data-tab]").forEach((btn) => {
+    const key = btn.dataset.tab;
+    btn.hidden = !adminTabAllowed(key);
+    if (key === currentAdminTab) btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
   });
-
-  const sub = document.getElementById("adminSubnav");
-  if (sub) {
-    sub.textContent = "";
-    sections.forEach((s) => {
-      const tl = document.createElement("div");
-      tl.className = "admin-subnav-list";
-      tl.setAttribute("role", "tablist");
-      tl.setAttribute("aria-label", `${s.label} sections`);
-      tl.dataset.section = s.id;
-      adminTabsInSection(s.id).forEach((key) => tl.appendChild(adminTabButton(key)));
-      sub.appendChild(tl);
-    });
-  }
-
   Object.keys(TABS).forEach((key) => {
     const panel = document.getElementById(TABS[key].panelId);
-    if (!panel) return;
-    panel.setAttribute("role", "tabpanel");
-    if (!panel.hasAttribute("aria-labelledby")) panel.setAttribute("aria-labelledby", TABS[key].btnId);
-    if (!panel.hasAttribute("tabindex")) panel.setAttribute("tabindex", "-1");
-  });
-  adminSyncNavState();
-  adminSyncSectionBadges();
-}
-
-/* The sub-tab button for a tab (created once, then reused and re-parented). */
-function adminTabButton(key) {
-  const t = TABS[key];
-  let btn = document.getElementById(t.btnId);
-  if (!btn) {
-    btn = document.createElement("button");
-    btn.type = "button";
-    btn.id = t.btnId;
-    const hasBadgeEl = t.badgeId && document.getElementById(t.badgeId);
-    btn.innerHTML = `<span class="admin-tab-label">${escapeHtml(t.subLabel)}</span>${t.badgeId && !hasBadgeEl ? `<span class="a-badge a-badge--count admin-tab-badge" id="${escapeHtml(t.badgeId)}" hidden>0</span>` : ""}`;
-  }
-  btn.classList.add("admin-tab", "admin-subtab");
-  btn.dataset.tab = key;
-  btn.setAttribute("role", "tab");
-  if (t.panelId) btn.setAttribute("aria-controls", t.panelId);
-  if (t.ownerOnly) btn.setAttribute("data-owner-only", "");
-  if (!btn.dataset.navWired) {
-    btn.dataset.navWired = "1";
-    btn.addEventListener("click", () => switchTab(key));
-  }
-  if (t.badgeId) adminObserveBadge(t.badgeId);
-  return btn;
-}
-
-/* Section badge = sum of its sub-tabs' visible badges (sub-tabs with
-   rollup:false and sub-tabs hidden from staff don't count). Badges are
-   watched rather than routed through an API so files that write to their
-   badge element directly (js/admin-orders.js) keep working. */
-const adminObservedBadges = new Set();
-let adminBadgeObserver = null;
-function adminObserveBadge(id) {
-  const el = document.getElementById(id);
-  if (!el || adminObservedBadges.has(el) || typeof MutationObserver !== "function") return;
-  if (!adminBadgeObserver) adminBadgeObserver = new MutationObserver(adminSyncSectionBadges);
-  adminObservedBadges.add(el);
-  adminBadgeObserver.observe(el, { attributes: true, attributeFilter: ["hidden"], childList: true, characterData: true, subtree: true });
-}
-
-function adminSectionBadgeTotal(sectionId) {
-  return adminTabsInSection(sectionId).reduce((sum, key) => {
-    const t = TABS[key];
-    if (!t.rollup || !t.badgeId || !adminTabAllowed(key)) return sum;
-    const el = document.getElementById(t.badgeId);
-    const n = el && !el.hidden ? parseInt(el.textContent, 10) : 0;
-    return sum + (Number.isFinite(n) ? n : 0);
-  }, 0);
-}
-
-function adminSyncSectionBadges() {
-  document.querySelectorAll("#adminTabList .admin-section-btn, #adminBottomBar .admin-bottom-btn").forEach((btn) => {
-    const total = adminSectionBadgeTotal(btn.dataset.section);
-    const badge = btn.querySelector(".admin-section-badge");
-    if (badge) {
-      badge.textContent = total > 99 ? "99+" : String(total);
-      badge.hidden = total <= 0;
-    }
-    const label = btn.querySelector(".admin-section-label").textContent;
-    btn.setAttribute("aria-label", total > 0 ? `${label} (${total} new)` : label);
+    if (panel) panel.hidden = key !== currentAdminTab;
   });
 }
 
-/* Sets a tab's count badge; 0/null hides it. */
-function setTabBadge(key, n) {
-  const t = TABS[adminResolveTab(key) || key];
-  if (!t || !t.badgeId) return;
-  let el = document.getElementById(t.badgeId);
-  if (!el) {
-    const btn = document.getElementById(t.btnId);
-    if (!btn) return;
-    el = document.createElement("span");
-    el.className = "a-badge a-badge--count admin-tab-badge";
-    el.id = t.badgeId;
-    btn.appendChild(el);
-    adminObserveBadge(t.badgeId);
-  }
-  const count = Number(n) || 0;
-  el.textContent = String(count);
-  el.hidden = count <= 0;
-  adminSyncSectionBadges();
-}
-
-/* Highlights the current section/sub-tab, shows only the panel of the
-   current tab (tabs may share a panel), hides what staff can't use. */
-function adminSyncNavState() {
-  const cur = currentAdminTab && TABS[currentAdminTab] ? currentAdminTab : null;
-  const activeSection = cur ? TABS[cur].section : null;
-  const activePanel = cur ? TABS[cur].panelId : null;
-  Object.keys(TABS).forEach((key) => {
-    const { btnId, panelId } = TABS[key];
-    const active = key === cur;
-    const btn = document.getElementById(btnId);
-    if (btn) {
-      btn.hidden = !adminTabAllowed(key);
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-selected", String(active));
-      btn.tabIndex = active ? 0 : -1;
-    }
-    const panel = document.getElementById(panelId);
-    if (panel && cur) {
-      panel.hidden = panelId !== activePanel;
-      if (active) panel.setAttribute("aria-labelledby", btnId);
-    }
-  });
-
-  const visibleSections = new Set(adminSectionList().filter((s) => adminTabsInSection(s.id).some(adminTabAllowed)).map((s) => s.id));
-  document.querySelectorAll("#adminTabList .admin-section-btn, #adminBottomBar .admin-bottom-btn").forEach((b) => {
-    const on = b.dataset.section === activeSection;
-    b.hidden = !visibleSections.has(b.dataset.section);
-    b.classList.toggle("active", on);
-    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
-  });
-
-  const sub = document.getElementById("adminSubnav");
-  if (sub) {
-    const visibleTabs = activeSection ? adminTabsInSection(activeSection).filter(adminTabAllowed) : [];
-    sub.hidden = visibleTabs.length < 2;
-    sub.dataset.section = activeSection || "";
-    sub.querySelectorAll(".admin-subnav-list").forEach((tl) => {
-      tl.hidden = tl.dataset.section !== activeSection;
-    });
-    // Nothing selected yet: keep the first visible sub-tab reachable with Tab.
-    if (!cur) {
-      const first = sub.querySelector("[role=tab]:not([hidden])");
-      if (first) first.tabIndex = 0;
-    } else if (!sub.hidden) {
-      adminScrollSubnavToActive();
-    }
-  }
-  adminSyncSectionBadges();
-}
-
-/* Centres the active sub-tab in a scrolling (phone) sub-nav. */
-function adminScrollSubnavToActive() {
-  const tl = document.querySelector("#adminSubnav .admin-subnav-list:not([hidden])");
-  const btn = tl && tl.querySelector(".admin-tab.active");
-  if (!tl || !btn || tl.scrollWidth <= tl.clientWidth) return;
-  tl.scrollLeft = Math.max(0, btn.offsetLeft - (tl.clientWidth - btn.offsetWidth) / 2);
-}
-
-/* ----- Hash routing: admin.html#orders, #orders?status=new ----- */
+/* ----- Hash routing: admin.html#orders, #orders?orderId=1 ----- */
 function adminHashFor(tab, params) {
-  let q = "";
-  if (params && typeof params === "object") {
-    const sp = new URLSearchParams();
-    Object.keys(params).forEach((k) => {
-      const v = params[k];
-      if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") sp.set(k, String(v));
-    });
-    q = sp.toString();
-  }
+  const q = params ? new URLSearchParams(params).toString() : "";
   return `#${tab}${q ? "?" + q : ""}`;
 }
 
 function parseAdminHash(hash) {
   const raw = String(hash || "").replace(/^#/, "");
   const qi = raw.indexOf("?");
-  const tab = decodeURIComponent(qi === -1 ? raw : raw.slice(0, qi));
+  const tab = qi === -1 ? raw : raw.slice(0, qi);
   let params;
   if (qi !== -1) {
-    params = {};
-    new URLSearchParams(raw.slice(qi + 1)).forEach((v, k) => { params[k] = v; });
+    params = Object.fromEntries(new URLSearchParams(raw.slice(qi + 1)));
     if (!Object.keys(params).length) params = undefined;
   }
   return { tab, params };
 }
 
-/* Shows one tab. `params` (optional) goes to the tab's param handlers and
-   onEnter. opts.history: "push" (default) | "replace" | false — how the
-   URL hash is updated. Old keys ("settings") are resolved to their tab; an
-   unknown tab, or one hidden from staff, opens the default tab (Overview). */
+/* Shows one screen. An unknown screen, or one hidden from staff, opens
+   Orders. opts.history: "push" (default) | "replace" | false. */
 function switchTab(tab, params, opts) {
   const o = opts || {};
-  const resolved = adminResolveTab(tab);
-  if (!resolved || !adminTabAllowed(resolved)) {
-    tab = adminDefaultTab();
+  if (!adminTabAllowed(tab)) {
+    tab = "orders";
     params = undefined;
-  } else {
-    tab = resolved;
   }
-  if (!tab) return;
-  const from = currentAdminTab;
+  if (!TABS[tab]) return;
   const changed = tab !== currentAdminTab;
   currentAdminTab = tab;
-  adminLastTabInSection[TABS[tab].section] = tab;
   adminSyncNavState();
 
-  if (o.history !== false && typeof history !== "undefined" && history.pushState) {
+  if (o.history !== false) {
     const hash = adminHashFor(tab, params);
     if (location.hash !== hash) {
       try {
@@ -463,44 +95,21 @@ function switchTab(tab, params, opts) {
       } catch (e) { /* file:// or sandboxed — routing just won't persist */ }
     }
   }
-  adminLastRoutedHash = typeof location !== "undefined" ? location.hash : "";
-  if (changed && o.scroll !== false && typeof window.scrollTo === "function") {
-    const dash = document.getElementById("dashboardView");
-    if (dash && dash.getBoundingClientRect().top < 0) window.scrollTo(0, 0);
-  }
-
-  const hasParams = params && typeof params === "object" && Object.keys(params).length > 0;
-  if (hasParams) {
-    (adminTabParamHandlers[tab] || []).forEach((fn) => {
-      try { fn(params); } catch (err) { console.error(err); }
-    });
-  }
-  const entry = TABS[tab];
-  if (entry && entry.onEnter) entry.onEnter(hasParams ? params : undefined, { from });
-  try { document.dispatchEvent(new CustomEvent("admin-tab-changed", { detail: { tab, from, params: hasParams ? params : undefined } })); } catch (e) { /* old browser */ }
+  adminLastRoutedHash = location.hash;
+  if (changed) window.scrollTo(0, 0);
+  if (TABS[tab].onEnter) TABS[tab].onEnter(params);
 }
 
-/* Deep link from anywhere: adminNavigate("orders", { status: "new" }). */
 function adminNavigate(tab, params) {
   switchTab(tab, params);
 }
 window.adminNavigate = adminNavigate;
 
-/* Opens a section (sidebar / bottom bar): the sub-tab last used in it, else
-   its first visible one. */
-function adminOpenSection(sectionId) {
-  const keys = adminTabsInSection(sectionId).filter(adminTabAllowed);
-  const target = keys.includes(adminLastTabInSection[sectionId]) ? adminLastTabInSection[sectionId] : keys[0];
-  if (target && target !== currentAdminTab) switchTab(target);
-}
-
-/* Opens the tab named by the URL hash (falls back to Overview). Called
-   by enterDashboard() once the dashboard is visible, and on Back/Forward. */
-function adminRouteFromHash(opts) {
+/* Opens the screen named by the URL hash. Called by enterDashboard() once
+   the dashboard is visible, and on Back/Forward. */
+function adminRouteFromHash() {
   const { tab, params } = parseAdminHash(location.hash);
-  const resolved = adminResolveTab(tab);
-  const target = resolved && adminTabAllowed(resolved) ? resolved : adminDefaultTab();
-  switchTab(target, resolved ? params : undefined, { history: (opts && opts.history) != null ? opts.history : "replace" });
+  switchTab(tab, params, { history: "replace" });
 }
 
 function adminOnHistoryNav() {
@@ -508,54 +117,28 @@ function adminOnHistoryNav() {
   if (!dash || dash.hidden) return;
   // popstate and hashchange both fire for one manual hash edit.
   if (location.hash === adminLastRoutedHash) return;
-  const { tab } = parseAdminHash(location.hash);
-  // A key that needs rewriting (old alias, unknown) gets its hash replaced.
-  adminRouteFromHash({ history: TABS[tab] && adminTabAllowed(tab) ? false : "replace" });
+  adminRouteFromHash();
 }
 
-/* Roving tabindex + Arrow/Home/End over the sub-tabs of the focused tab
-   list. Manual activation: arrows move focus, Enter/Space opens the tab
-   (several tabs fetch on open). */
-function adminSubnavKeydown(e) {
-  const tl = e.target.closest && e.target.closest("[role=tablist]");
-  if (!tl) return;
-  const tabs = [...tl.querySelectorAll("[role=tab]")].filter((t) => !t.hidden);
-  const i = tabs.indexOf(document.activeElement);
-  if (i === -1) return;
-  let next = null;
-  if (e.key === "ArrowDown" || e.key === "ArrowRight") next = tabs[(i + 1) % tabs.length];
-  else if (e.key === "ArrowUp" || e.key === "ArrowLeft") next = tabs[(i - 1 + tabs.length) % tabs.length];
-  else if (e.key === "Home") next = tabs[0];
-  else if (e.key === "End") next = tabs[tabs.length - 1];
-  if (!next) return;
-  e.preventDefault();
-  tabs.forEach((t) => { t.tabIndex = t === next ? 0 : -1; });
-  next.focus();
-}
-
-/* Sidebar + bottom bar follow #dashboardView's visibility (the auth code
-   shows/hides only that element). */
+/* The nav follows #dashboardView's visibility (the auth code shows and hides
+   only that element). */
 function adminSyncShellVisibility() {
   const dash = document.getElementById("dashboardView");
   const on = !!dash && !dash.hidden;
-  ["adminNav", "adminBottomBar"].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.hidden = !on;
-  });
+  const nav = document.getElementById("adminNav");
+  if (nav) nav.hidden = !on;
   document.body.classList.toggle("admin-signed-in", on);
 }
 
-/* The role class on <body> (owner / staff) can change after the nav is
-   built: re-apply what staff may see, and leave a tab they can't use. */
 function adminOnRoleChange() {
   adminSyncNavState();
-  if (currentAdminTab && !adminTabAllowed(currentAdminTab)) switchTab(adminDefaultTab(), undefined, { history: "replace" });
+  if (currentAdminTab && !adminTabAllowed(currentAdminTab)) switchTab("orders", undefined, { history: "replace" });
 }
 
 function initAdminShell() {
-  renderAdminNav();
-  const sub = document.getElementById("adminSubnav");
-  if (sub) sub.addEventListener("keydown", adminSubnavKeydown);
+  document.querySelectorAll("#adminNav [data-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
   window.addEventListener("popstate", adminOnHistoryNav);
   window.addEventListener("hashchange", adminOnHistoryNav);
   const skip = document.getElementById("adminSkipLink");
@@ -563,19 +146,12 @@ function initAdminShell() {
     // Never let the skip link write "#adminMain" into the hash router.
     skip.addEventListener("click", (e) => {
       e.preventDefault();
-      const dash = document.getElementById("dashboardView");
-      const panel = currentAdminTab && dash && !dash.hidden ? document.getElementById(TABS[currentAdminTab].panelId) : null;
-      const target = panel || document.getElementById("adminMain");
-      if (target) target.focus();
+      document.getElementById("adminMain").focus();
     });
   }
   const dash = document.getElementById("dashboardView");
-  if (dash && typeof MutationObserver === "function") {
-    new MutationObserver(adminSyncShellVisibility).observe(dash, { attributes: true, attributeFilter: ["hidden"] });
-  }
-  if (typeof MutationObserver === "function") {
-    new MutationObserver(adminOnRoleChange).observe(document.body, { attributes: true, attributeFilter: ["class"] });
-  }
+  new MutationObserver(adminSyncShellVisibility).observe(dash, { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(adminOnRoleChange).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   adminSyncShellVisibility();
 }
 
@@ -820,9 +396,6 @@ async function enterDashboard() {
   // team role, so staff never see owner-only buttons flash up). A failing
   // hook never blocks the login.
   await Promise.allSettled((window.adminSessionHooks || []).map((fn) => Promise.resolve().then(() => fn(client, session))));
-  const who = document.getElementById("whoAmI");
-  who.textContent = session.user.email;
-  show(who);
   show(document.getElementById("logoutBtn"));
   hide(document.getElementById("loginView"));
   show(document.getElementById("dashboardView"));
@@ -835,14 +408,13 @@ async function enterDashboard() {
   // First clean snapshot of the item form, taken only once the category
   // dropdown has its real options (filling it changes the form's value).
   if (itemFormSnapshot === null) markItemFormClean();
-  // Open the tab named in the URL (#orders etc.), else Overview.
+  // Open the screen named in the URL (#products etc.), else Orders.
   adminRouteFromHash();
 }
 
 function showLoginView() {
   hide(document.getElementById("dashboardView"));
   hide(document.getElementById("logoutBtn"));
-  hide(document.getElementById("whoAmI"));
   show(document.getElementById("loginView"));
   // Lets js/admin-auth-extras.js reset its extra login screens.
   (window.adminLoginViewHooks || []).forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
@@ -1105,26 +677,18 @@ async function uploadSiteImage(client, file, compressOptions, folder) {
   return pub.publicUrl;
 }
 
-/* ===== Tabs owned by the IIFE modules =====
-   Two independent features share the Delivery tab, each in its own file
-   (js/admin-availability.js, js/admin-delivery-areas.js). Past events
-   gallery — lives in js/admin-gallery.js. Those files are loaded after
-   this one, so the window.* functions are looked up when the tab opens. */
-registerAdminTab("delivery", { btnId: "tabDeliveryBtn", panelId: "deliveryPanel", onEnter: async (params) => {
-  const availability = window.refreshAvailabilityAdmin();
-  window.refreshDeliveryAreaAdmin();
-  // adminNavigate("delivery", { focus: "block-date" }) — Overview's
-  // "Block a date" quick action.
-  if (params && params.focus === "block-date") {
-    await availability;
-    const input = document.getElementById("bd-from");
-    if (input) {
-      input.scrollIntoView({ block: "center" });
-      input.focus();
-    }
-  }
+/* ===== Website and Settings =====
+   Each screen holds a few independent blocks, one script apiece. Those load
+   after this one, so their functions are looked up when the screen opens. */
+registerAdminTab("website", { panelId: "websitePanel", ownerOnly: true, onEnter: () => {
+  loadSettingsIntoForm();
+  refreshFaqList();
+  window.refreshGalleryAdmin();
 } });
-registerAdminTab("gallery", { btnId: "tabGalleryBtn", panelId: "galleryPanel", onEnter: () => window.refreshGalleryAdmin() });
+registerAdminTab("settings", { panelId: "settingsPanel", ownerOnly: true, onEnter: () => {
+  window.refreshDeliveryAreaAdmin();
+  window.refreshAvailabilityAdmin();
+} });
 
 /* ===== Init ===== */
 
@@ -1153,8 +717,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Builds the grouped nav from TABS and wires its clicks/keys/routing.
   initAdminShell();
 
-  // Every feature file's own DOM wiring (see onAdminInit()).
-  adminInitHooks.forEach((fn) => fn(client));
+  // Every feature file's own DOM wiring (see onAdminInit()). One at a time
+  // behind its own try/catch, so a broken screen can't block signing in.
+  let brokenParts = 0;
+  adminInitHooks.forEach((fn) => {
+    try { fn(client); } catch (err) { brokenParts++; console.error(err); }
+  });
+  if (brokenParts && window.adminToast) {
+    window.adminToast("Part of this page didn't load. Reload it, and check anything you save.", { kind: "error" });
+  }
 
   const { data: { session } } = await client.auth.getSession();
   if (session) {

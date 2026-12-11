@@ -95,24 +95,22 @@ This must run **after** `supabase-setup.sql` (which you've already run when the 
 
 ## Step 5: Connect the database to the function
 
-Back on the admin page (**Settings** → **Notifications** → **Connect the database to the function**):
+In Supabase **SQL Editor**, run this with your own project address and the same secret you set as `NOTIFY_WEBHOOK_SECRET`. The two must match exactly.
 
-1. **Function URL** is filled in for you (`https://<your project>.supabase.co/functions/v1/notify-new-order`). Leave it.
-2. **Shared secret** should still hold the secret you generated in step 3. If you closed the page, press **Generate** again, and update `NOTIFY_WEBHOOK_SECRET` in Supabase to the new value. **The two must match exactly.**
-3. Press **Save connection**.
+```sql
+select vault.create_secret(
+  'https://<project-ref>.supabase.co/functions/v1/notify-new-order',
+  'notify_new_order_url');
+select vault.create_secret('<your webhook secret>', 'notify_new_order_secret');
+```
 
-The URL and secret are saved encrypted in Supabase **Vault**. Nobody can read them back, not even from the admin page. Leave the secret box empty if you only want to change the URL.
+The URL and secret are saved encrypted in Supabase **Vault**. If they are already there from before, leave them: order emails keep working. To change one, edit it under **Project Settings** → **Vault**.
 
 ---
 
 ## Step 6: Test it
 
-1. Press **Check setup**. Every line should show a green tick, except optional extras you haven't turned on (grey).
-2. Press **Send test notification**. Within a minute you should get an email titled **"[TEST] New order from Test Customer (sample)"**. Check your spam folder too, and mark it "Not spam" if it landed there.
-   - If customer emails are on, you'll also get a **preview** of the customer email (the test never emails a real customer).
-3. For a full end-to-end check, place a small real order on the website yourself, then delete it in the Orders tab afterwards.
-
-The test button proves the function and Resend work. A real order also proves step 4–5 (the database connection).
+Place a small real order on the website. Within a minute you should get the email (check spam, and mark it "Not spam" if it landed there). Cancel the order in the admin afterwards.
 
 ---
 
@@ -122,12 +120,6 @@ The test button proves the function and Resend work. A real order also proves st
 
 1. Verify your domain in Resend (step 1) and use it in `NOTIFY_EMAIL_FROM`.
 2. Set the secret `NOTIFY_CUSTOMER` to `true`.
-3. On the admin page, open **Customer confirmation email** to write your own subject and message. You can use these placeholders:
-   - `{name}`: the customer's name
-   - `{business}`: your business name
-   - `{event}`: becomes " for <event date>" (or nothing if there's no date)
-
-   Leave either box empty to use the built-in friendly text. Customers' replies go to your `NOTIFY_EMAIL_TO` address.
 
 ### Text messages (Twilio)
 
@@ -137,15 +129,9 @@ The test button proves the function and Resend work. A real order also proves st
    - `TWILIO_AUTH_TOKEN`
    - `TWILIO_FROM`: your Twilio number, like `+15551234567`
    - `NOTIFY_SMS_TO`: your mobile number, like `+15557654321` (comma-separate several)
-3. Press **Send test notification** again.
+3. Place another test order.
 
 Without these four, texts are simply skipped.
-
-### Browser alerts while the admin page is open
-
-On the admin page under **Browser alerts**, press **Turn on browser alerts** and allow notifications when your browser asks. When a new order comes in while the admin page is open (even in a background tab), you'll get a pop-up, and the tab title shows a count, like **"(2) Admin"**. Opening the Orders tab clears the count. The page checks for new orders once a minute. This works in the browser you turned it on in, and only while the admin page is open, so it's a nice extra, not a replacement for email.
-
----
 
 ## Alternative to step 4–5: a Database Webhook (no SQL)
 

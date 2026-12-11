@@ -1,5 +1,7 @@
 # Customer order link (track your order)
 
+> **Note:** this was written for the previous admin page. Screens it mentions may be gone; the current ones are in [admin.md](admin.md). The database parts still apply.
+
 Every new order and custom request now gets a private link, like
 `https://your-site/order.html?t=4f1c...`. The customer opens it to see where their order is at, without calling or messaging you.
 

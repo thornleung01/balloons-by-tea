@@ -1,5 +1,7 @@
 # Customers (admin)
 
+> **Note:** this was written for the previous admin page. Screens it mentions may be gone; the current ones are in [admin.md](admin.md). The database parts still apply.
+
 The **Customers** tab (Sales group, next to Orders) shows everyone who has ever ordered, with their history, and lets you keep private notes about them. There is no separate customer list to maintain: it is worked out from your orders.
 
 ## One-time setup (2 minutes, optional)

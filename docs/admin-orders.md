@@ -1,5 +1,7 @@
 # Orders (admin) — what's new and how to set it up
 
+> **Note:** this was written for the previous admin page. Screens it mentions may be gone; the current ones are in [admin.md](admin.md). The database parts still apply.
+
 ## One-time setup (2 minutes)
 
 1. Open your Supabase project, then **SQL Editor, New query**.

@@ -8,7 +8,7 @@
    The math lives in js/pricing.js (window.AuraPricing), shared with the
    public cart and the order screens, so the worked example below is the
    same calculation customers get. Renders a page in the Settings sub-nav
-   through window.addSettingsSection() (js/admin-content-ui.js).
+   into #checkoutRulesAdmin.
 
    Nothing here needs the 70-checkout-rules.sql migration to save: the
    settings are plain site_settings rows. The migration adds the product
@@ -43,7 +43,7 @@
 
   function buildHtml() {
     return `
-      <h2>Orders</h2>
+      <h2>Notice and tax</h2>
       <p class="panel-subtitle">Rules for the cart and checkout. Nothing changes for customers until you set them here. Settings take effect on the website right after you save.</p>
       <div id="crMigrationNotice"></div>
       <form id="checkoutRulesForm" class="checkout-rules-form" novalidate>
@@ -85,12 +85,6 @@
             </div>
           </div>
           <p class="a-inline-note checkout-rules-example" id="crTaxExample" aria-live="polite"></p>
-        </section>
-
-        <section class="checkout-rules-block" aria-labelledby="crDeliveryTitle">
-          <h3 class="a-section-title" id="crDeliveryTitle">Delivery fees</h3>
-          <p class="field-note" id="crDeliverySummary">Delivery fees are set for each area on the Delivery tab.</p>
-          <button type="button" class="btn btn-outline btn-sm" id="crOpenDelivery">Open the Delivery tab</button>
         </section>
 
         <p class="field-note">Order of the maths: item prices (sale price, size and add-ons already included), then the delivery fee, then tax, then the total.</p>
@@ -282,8 +276,8 @@
   }
 
   function build() {
-    if (built || typeof window.addSettingsSection !== "function" || !P()) return;
-    const section = window.addSettingsSection(SECTION_ID, "Orders", null, { group: "business" });
+    if (built || !P()) return;
+    const section = document.getElementById("checkoutRulesAdmin");
     if (!section) return;
     section.innerHTML = buildHtml();
     built = true;
@@ -291,16 +285,7 @@
     form.addEventListener("submit", save);
     form.addEventListener("input", updatePreview);
     form.addEventListener("change", updatePreview);
-    $("crOpenDelivery").addEventListener("click", () => adminNavigate("delivery"));
     fill({ notice: "", mode: "none", rate: "", label: "", number: "" });
-    // The Settings tab has its own onEnter; reload the saved values when this page is opened.
-    const nav = $("settingsSubnav");
-    if (nav) {
-      nav.addEventListener("click", (ev) => {
-        const btn = ev.target.closest("[data-settings-page]");
-        if (btn && btn.dataset.settingsPage === SECTION_ID) load();
-      });
-    }
     const dash = $("dashboardView");
     if (getSupabaseClient() && dash && !dash.hidden) load();
   }

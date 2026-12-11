@@ -1,5 +1,7 @@
 # Balloon colours (admin)
 
+> **Note:** this was written for the previous admin page. Screens it mentions may be gone; the current ones are in [admin.md](admin.md). The database parts still apply.
+
 Customers can now pick balloon colours on the product page, and the picks follow the order everywhere: the order panel, the printed work order, your notification email and your message templates.
 
 ## One-time setup

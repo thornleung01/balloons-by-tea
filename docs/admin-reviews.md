@@ -1,5 +1,7 @@
 # Reviews
 
+> **Note:** this was written for the previous admin page. Screens it mentions may be gone; the current ones are in [admin.md](admin.md). The database parts still apply.
+
 Only real reviews are ever shown on the site. There are no sample or placeholder reviews anywhere: the home page "What Customers Are Saying" section appears only when you have published at least one review of your own (or Google reviews are connected, see below). With none, the whole section is hidden.
 
 ## One-time setup

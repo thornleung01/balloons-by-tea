@@ -1,8 +1,9 @@
-/* Product form: the collapsible "Colours" section (Products tab).
+/* Product form: the "Colours" block under More options.
 
    Registered into the form by js/admin-products-form.js through a small
    hook (window.ProductColours.inject / read / load / state / inUse). The
-   palette itself is managed in Settings > Colours (js/admin-colours.js).
+   palette is the saved site_settings row `balloon_palette`; this page reads
+   it and does not edit it.
 
    Saved on the product (supabase-migrations/120-colours.sql):
      colors               [{ name, hex }]   colours customers may pick
@@ -18,23 +19,23 @@
 
   const C = () => window.AuraColours;
   const esc = (s) => (typeof escapeHtml === "function" ? escapeHtml(s) : String(s == null ? "" : s));
-  const palette = () => (window.AdminColours ? AdminColours.palette() : []);
+  let saved = []; // the palette, read once per login
+  const palette = () => saved;
   const $ = (id) => document.getElementById(id);
 
   function sectionMarkup() {
     return `
-      <details class="pf-section" id="pfColours">
-        <summary>Colours <span class="pf-summary-meta" id="pfColoursSummary"></span></summary>
-        <div class="pf-body">
+      <div id="pfColours">
+        <h3>Colours <span class="muted" id="pfColoursSummary"></span></h3>
+        <div>
           <p class="pf-migration-note" id="pfColoursMigrationNote" hidden>Colour choices won't save until the database is updated. Run supabase-migrations/120-colours.sql in Supabase.</p>
-          <p class="field-note">Choose the colours customers can pick for this product. Leave all unticked for a product with no colour choice. Manage your palette in Settings, Colours.</p>
+          <p class="field-note">Choose the colours customers can pick for this product. Leave all unticked for a product with no colour choice.</p>
           <div class="pc-empty" id="pfColoursEmpty" hidden>
-            <p class="a-inline-note">Your palette is empty. Add your balloon colours first.</p>
-            <button type="button" class="btn btn-outline btn-sm" id="pfColoursGoPalette">Open Settings, Colours</button>
+            <p class="muted">No colours are set up.</p>
           </div>
           <div class="pc-bulk" id="pfColoursBulk">
-            <button type="button" class="btn btn-outline btn-sm" id="pfColoursAll">Select all</button>
-            <button type="button" class="btn btn-outline btn-sm" id="pfColoursNone">Select none</button>
+            <button type="button" class="btn" id="pfColoursAll">Select all</button>
+            <button type="button" class="btn" id="pfColoursNone">Select none</button>
             <span class="pc-count" id="pfColoursCount" aria-live="polite"></span>
           </div>
           <div class="pc-grid" id="pfColoursGrid" role="group" aria-label="Colours this product offers"></div>
@@ -54,7 +55,7 @@
             <p class="field-note">Adds a note box so customers can describe colours that aren't in your palette.</p>
           </div>
         </div>
-      </details>`;
+      </div>`;
   }
 
   function inject() {
@@ -65,10 +66,6 @@
     els.grid = $("pfColoursGrid");
     $("pfColoursAll").addEventListener("click", () => { selected = palette().map((p) => p.name).concat(extras().map((x) => x.name)); render(); changed(); });
     $("pfColoursNone").addEventListener("click", () => { selected = []; render(); changed(); });
-    $("pfColoursGoPalette").addEventListener("click", () => {
-      if (typeof adminNavigate === "function") adminNavigate("business");
-      if (typeof showSettingsSection === "function") setTimeout(() => showSettingsSection("settings-colours"), 60);
-    });
     els.grid.addEventListener("change", (e) => {
       const input = e.target;
       if (!input || input.type !== "checkbox") return;
@@ -82,7 +79,6 @@
       $(id).addEventListener("input", changed);
       $(id).addEventListener("change", changed);
     });
-    document.addEventListener("admin-palette-changed", () => render());
     render();
   }
 
@@ -195,6 +191,13 @@
     if (!list.length) return "";
     return C().cardStripHtml({ colourOptions: list });
   }
+
+  async function loadPalette(client) {
+    const { data } = await client.from("site_settings").select("value").eq("key", "balloon_palette").maybeSingle();
+    saved = C().normalizePalette(data && data.value);
+    render();
+  }
+  (window.adminSessionHooks = window.adminSessionHooks || []).push(loadPalette);
 
   window.ProductColours = { inject, load, read, state, inUse, stripHtml };
 })();

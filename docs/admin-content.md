@@ -1,5 +1,7 @@
 # Admin content editing
 
+> **Note:** this was written for the previous admin page. Screens it mentions may be gone; the current ones are in [admin.md](admin.md). The database parts still apply.
+
 Covers the Settings tab restructure, preview, version history, page SEO and
 photo alt text. Run `supabase-migrations/60-content.sql` once in the Supabase
 SQL Editor (after `supabase-setup.sql`) to switch on history and alt text. The

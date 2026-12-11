@@ -40,32 +40,13 @@ edit, hide, or delete products with a real form, including uploading
 actual photos by picking a file (no spreadsheet, no Imgur/Drive link
 workaround). Changes appear on the site immediately, no few-minutes delay.
 
-The same page also has an **Orders** tab: every checkout and custom-order
+The same page also has your **Orders**: every checkout and custom-order
 submission from the public site is saved straight into Supabase (instead
 of the Google Form from 2b, which you no longer need once this is set
-up), and shows up here with the customer's contact details, what they
-asked for, and a status you can set to New / Contacted / Fulfilled. The
-"Orders" tab badge shows how many are still marked New.
-
-Four more tabs cover everything else that used to require editing code:
-
-- **Collections** — rename, reorder, or change the tagline/card photo of
-  Anniversary/Birthday/Kids/Other Occasions, or add a brand-new category
-  from scratch. A new category can't get a clean `its-name.html` file
-  automatically (the site has no build step), so it lives at
-  `category.html?slug=its-name` instead — the 4 original categories keep
-  their existing clean URLs. A category can't be deleted while products
-  are still assigned to it.
-- **Nav** — rename, reorder, hide, or add a link in the top navigation.
-  The 5 built-in links (Home/Shop/Custom Order/About/FAQ) can be edited
-  but not deleted, since the site's core structure depends on them; links
-  you add yourself can be deleted freely.
-- **FAQ** — add, edit, reorder, or delete questions, and choose which one
-  (if any) is expanded by default. Separate paragraphs in an answer with
-  a blank line.
-- **Settings** — hero text, the hero image and logo, contact info
-  (phone/email/WhatsApp), social links, the About page copy, and the 5
-  brand colors, all in one form.
+up), with the customer's contact details, what they asked for, its status
+and what has been paid. **Website** holds your contact details, FAQ and
+gallery photos, and **Settings** holds delivery, closed dates, tax, your
+password and backups. See [`docs/admin.md`](docs/admin.md).
 
 Everything on this page is additive: if Supabase isn't configured yet, or
 a particular piece of content hasn't been saved there, the site just
@@ -400,21 +381,12 @@ options:
 - **Cloudflare Pages / Vercel**: similarly, just point at this folder with
   no build command.
 
-## 8. Admin upgrades
+## 8. Database updates
 
-The admin page has been expanded (overview dashboard, itemised orders and
-payments, calendar, notifications, analytics, product options and trash,
-settings preview and history, backup restore, activity log, staff logins).
 The steps only you can do (database update, email setup, redirect URL) are
 in [`docs/ADMIN-SETUP-CHECKLIST.md`](docs/ADMIN-SETUP-CHECKLIST.md). For new
 projects, run `supabase-all.sql` once; see [`docs/DATABASE.md`](docs/DATABASE.md).
-
-The admin has a dark mode (Light / Dark / System button in the header) and a
-shared design system. Developers: see
-[`docs/admin-design-system.md`](docs/admin-design-system.md). Run
-`node scripts/check-admin-tokens.js` after changing admin styles, and
-`node scripts/admin-visual-check.js` (needs Playwright) to screenshot every tab
-in both themes and check text contrast.
+How the admin page works is in [`docs/admin.md`](docs/admin.md).
 
 ## File map
 
@@ -435,8 +407,8 @@ js/products.js           Built-in/fallback product catalog data
 js/catalog.js            Optional live catalog — loads products from a Google Sheet (2b)
 js/supabase-config.js    Paste your Supabase project URL + anon key here (2a)
 js/supabase-catalog.js   Loads products from Supabase for the public site (2a)
-js/admin-core.js         Admin page core: login, tab registry, shared helpers, photo preview (2a)
-js/admin-*.js            One file per admin tab: products, collections, library, nav, FAQ, settings, orders, analytics, gallery, delivery, backup
+js/admin-core.js         Admin page core: login, the four screens, shared helpers, photo preview (2a)
+js/admin-*.js            The admin screens: orders, payments, products, website, settings (docs/admin.md)
 js/site-content.js       Loads hero/about/footer/nav/FAQ/theme content from Supabase for the public site (2a)
 js/google-reviews-config.js  Paste your Google Maps API key + Place ID here (section 6)
 js/google-reviews.js     Loads real reviews from Google for the homepage carousel (section 6)

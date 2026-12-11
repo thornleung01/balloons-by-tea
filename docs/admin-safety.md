@@ -1,5 +1,7 @@
 # Admin safety and access
 
+> **Note:** this was written for the previous admin page. Screens it mentions may be gone; the current ones are in [admin.md](admin.md). The database parts still apply.
+
 Everything here lives in the admin page (`admin.html`) and in one database update,
 `supabase-migrations/30-safety.sql`. The admin keeps working without the update; the new
 parts just say "run 30-safety.sql" until you do.

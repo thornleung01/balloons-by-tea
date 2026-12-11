@@ -5,57 +5,26 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <meta name="robots" content="noindex, nofollow"/>
 <title>Admin | Balloons by Tea</title>
-<meta name="color-scheme" content="light dark"/>
-<script>/* Apply the saved theme before first paint (no flash). Full logic: js/admin-theme.js */(function(){try{var t=localStorage.getItem("adminTheme");if(t==="light"||t==="dark"){document.documentElement.setAttribute("data-theme",t);document.documentElement.style.colorScheme=t;}}catch(e){}})();</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/styles.css"/>
-<link rel="stylesheet" href="css/admin-tokens.css"/>
+<meta name="color-scheme" content="light"/>
 <link rel="stylesheet" href="css/admin.css"/>
-<link rel="stylesheet" href="css/admin-orders.css"/>
-<link rel="stylesheet" href="css/admin-customers.css"/>
-<link rel="stylesheet" href="css/admin-analytics.css"/>
-<link rel="stylesheet" href="css/admin-content.css"/>
-<link rel="stylesheet" href="css/admin-shell.css"/>
-<link rel="stylesheet" href="css/admin-notifications.css"/>
-<link rel="stylesheet" href="css/admin-payments.css"/>
-<link rel="stylesheet" href="css/admin-safety.css"/>
-<link rel="stylesheet" href="css/admin-products.css"/>
-<link rel="stylesheet" href="css/admin-ui.css"/>
-<link rel="stylesheet" href="css/admin-simplify.css"/>
-<link rel="stylesheet" href="css/admin-checkout-rules.css"/>
-<link rel="stylesheet" href="css/admin-colours.css"/>
-<link rel="stylesheet" href="css/admin-reviews.css"/>
 </head>
 <body class="admin-body">
 
 <a href="#adminMain" class="skip-link" id="adminSkipLink">Skip to main content</a>
 
 <header class="admin-header">
-  <a href="index.html" class="brand" id="adminBrandLink">
-    <img src="images/logo.webp" width="432" height="400" alt="Balloons by Tea" class="brand-logo" id="adminBrandLogo"/>
-    <span class="brand-mark">Admin</span>
-  </a>
+  <img src="images/logo.webp" width="432" height="400" alt="Balloons by Tea" class="brand-logo"/>
+  <nav class="admin-nav" id="adminNav" aria-label="Admin" hidden>
+    <button type="button" data-tab="orders">Orders<span id="ordersNewCount"></span></button>
+    <button type="button" data-tab="products">Products</button>
+    <button type="button" data-tab="website">Website</button>
+    <button type="button" data-tab="settings">Settings</button>
+  </nav>
   <div class="admin-header-actions">
-    <div id="adminThemeSlot" class="admin-theme-slot"></div>
-    <span id="whoAmI" class="admin-who" hidden></span>
-    <a href="index.html" class="btn btn-ghost admin-view-site" target="_blank" rel="noopener" aria-label="View site (opens in a new tab)">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
-      <span class="admin-view-site-label">View site</span>
-    </a>
-    <button type="button" id="logoutBtn" class="btn btn-outline btn-sm" hidden>Log out</button>
+    <a href="index.html" target="_blank" rel="noopener">View site</a>
+    <button type="button" id="logoutBtn" class="link" hidden>Log out</button>
   </div>
 </header>
-
-<div class="admin-frame">
-
-<!-- Navigation: built from the TABS registry by renderAdminNav() in
-     js/admin-core.js (docs/admin-navigation.md). Desktop: this sidebar lists
-     the five sections. Phones: the section bar (#adminBottomBar) at the
-     bottom. The current section's sub-tabs render in #adminSubnav. -->
-<nav class="admin-nav" id="adminNav" aria-label="Admin" hidden>
-  <div class="admin-tablist" id="adminTabList"></div>
-</nav>
 
 <main class="admin-main" id="adminMain" tabindex="-1">
 
@@ -148,641 +117,169 @@
 
   <!-- Dashboard -->
   <div id="dashboardView" hidden>
-    <!-- Sub-tabs of the current section (built by renderAdminNav(), hidden for one-tab sections) -->
-    <div class="admin-subnav" id="adminSubnav" hidden></div>
-    <!-- Overview (default landing tab): rendered by js/admin-overview.js -->
-    <section id="overviewPanel" class="overview" aria-label="Overview">
-      <div class="overview-head">
-        <div>
-          <h1 class="overview-title" id="overviewTitle">Overview</h1>
-          <p class="overview-date" id="overviewDate"></p>
-        </div>
-        <div class="overview-actions">
-          <button type="button" class="btn btn-primary btn-sm" id="ovAddProductBtn">Add product</button>
-          <button type="button" class="btn btn-outline btn-sm" id="ovBlockDateBtn">Block a date</button>
-          <a href="index.html" class="btn btn-ghost btn-sm" target="_blank" rel="noopener">View site</a>
-        </div>
-      </div>
-      <div class="overview-stats" id="overviewStats">
-        <div class="ov-card ov-stat" id="ovNewOrders"></div>
-        <div class="ov-card ov-stat" id="ovUnpaid" hidden></div>
-        <div class="ov-card ov-stat" id="ovRevenue"></div>
-      </div>
-      <div class="overview-grid" id="overviewGrid">
-        <div class="overview-side">
-          <div class="ov-card" id="ovEvents"></div>
-          <div class="ov-card" id="ovQuotes"></div>
-        </div>
-        <div class="overview-side">
-          <div class="ov-card" id="ovHeadsUp"></div>
-          <div class="ov-card" id="ovTopProducts"></div>
-        </div>
-      </div>
-    </section>
 
-    <div id="productsPanel" class="admin-grid" hidden>
-      <div class="admin-card product-form-card">
-        <h2 id="formTitle">Add Item</h2>
+    <!-- Orders: js/admin-orders.js, js/admin-payments.js -->
+    <div id="ordersPanel" hidden>
+      <div id="ordersListView">
+        <div class="page-head">
+          <h1>Orders</h1>
+          <div class="page-tools">
+            <input type="search" id="orderSearch" placeholder="Search name or phone" aria-label="Search orders"/>
+            <label class="inline">Show
+              <select id="orderShow">
+                <option value="open">Open orders</option>
+                <option value="fulfilled">Fulfilled</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="all">All orders</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div id="ordersNotices"></div>
+        <div id="orderList"></div>
+        <div id="ordersPager" class="pager"></div>
+      </div>
+      <div id="orderDrawer" hidden>
+        <p><button type="button" class="link" id="orderBackBtn">&larr; Back to orders</button></p>
+        <div id="orderDrawerHead"></div>
+        <div id="orderDrawerBody"></div>
+      </div>
+    </div>
+
+    <!-- Products: js/admin-products*.js -->
+    <div id="productsPanel" hidden>
+      <div id="productListView">
+        <div class="page-head">
+          <h1>Products</h1>
+          <div class="page-tools">
+            <input type="search" id="itemSearch" placeholder="Search" aria-label="Search products"/>
+            <button type="button" class="btn btn-primary" id="addProductBtn">Add product</button>
+          </div>
+        </div>
+        <div id="itemList" aria-live="polite"></div>
+      </div>
+      <div id="productFormView" class="narrow" hidden>
+        <p><button type="button" class="link" id="productBackBtn">&larr; Back to products</button></p>
+        <h1 id="formTitle">Add product</h1>
         <form id="itemForm" novalidate>
-          <details class="pf-section" id="pfBasics" open>
-            <summary>Basics <span class="pf-summary-meta" id="pfBasicsSummary"></span></summary>
-            <div class="pf-body">
-              <div class="field">
-                <label for="f-collection">Collection</label>
-                <select id="f-collection" name="collection" required>
-                  <option value="anniversary">Anniversary</option>
-                  <option value="birthday">Birthday</option>
-                  <option value="kids">Kids</option>
-                  <option value="other-occasions">Other Occasions</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="f-name">Item name</label>
-                <input id="f-name" name="name" type="text" required/>
-              </div>
-              <div class="field">
-                <label for="f-description">Description</label>
-                <textarea id="f-description" name="description"></textarea>
-              </div>
-              <div class="field">
-                <label for="f-style">Style (used if no photo)</label>
+          <div class="field">
+            <label for="f-name">Name</label>
+            <input id="f-name" name="name" type="text" required/>
+          </div>
+          <div class="field">
+            <label for="f-collection">Category</label>
+            <select id="f-collection" name="collection" required>
+              <option value="anniversary">Anniversary</option>
+              <option value="birthday">Birthday</option>
+              <option value="kids">Kids</option>
+              <option value="other-occasions">Other Occasions</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-price">Price ($)</label>
+            <input id="f-price" name="price" type="number" min="0" step="0.01" required inputmode="decimal"/>
+          </div>
+          <div class="field">
+            <label for="f-description">Description</label>
+            <textarea id="f-description" name="description" rows="4"></textarea>
+          </div>
+          <div class="field">
+            <label for="f-photo">Photos</label>
+            <p class="muted">The first photo is the cover. Drag photos, or use the arrows, to reorder.</p>
+            <div class="photo-gallery" id="photoGallery"></div>
+            <label for="f-photo" class="upload-dropzone photo-upload-dropzone" id="photoDropzone">
+                  <strong>Click to add photos, or drop them here</strong>
+                  <span>PNG or JPG, you can pick more than one</span>
+                </label>
+            <input id="f-photo" name="photo" type="file" accept="image/*" multiple/>
+            <p class="a-inline-error" id="photoDropError" role="alert" hidden></p>
+          </div>
+          <div class="field">
+            <label for="f-active" class="check"><input id="f-active" name="active" type="checkbox" checked/> Show on site</label>
+          </div>
+          <details class="fold" id="pfMore">
+            <summary>More options</summary>
+            <div id="pfMoreBody">
+              <label>Style of the placeholder picture (used when there is no photo)
                 <select id="f-style" name="style">
-                  <option value="">Use collection default</option>
+                  <option value="">Use category default</option>
                   <option value="golden classic">Golden Classic</option>
                   <option value="ivory romance">Ivory Romance</option>
                   <option value="sage whisper">Sage Whisper</option>
                   <option value="charcoal noir">Charcoal Noir</option>
                   <option value="blush luxe">Blush Luxe</option>
                 </select>
-              </div>
+              </label>
             </div>
           </details>
-          <details class="pf-section" id="pfPhotos" open>
-            <summary>Photos <span class="pf-summary-meta" id="pfPhotosSummary"></span></summary>
-            <div class="pf-body">
-              <div class="field">
-                <label for="f-photo" class="pf-photo-label">The first photo is the cover shown on the product card. Drag photos, or use the arrows, to reorder.</label>
-                <div class="photo-gallery" id="photoGallery"></div>
-                <label for="f-photo" class="upload-dropzone photo-upload-dropzone" id="photoDropzone">
-                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4M12 4l-4 4M12 4l4 4" stroke-linecap="round"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" stroke-linecap="round"/></svg>
-                  <strong>Click to add photos, or drop them here</strong>
-                  <span>PNG or JPG, you can pick more than one</span>
-                </label>
-                <input id="f-photo" name="photo" type="file" accept="image/*" multiple/>
-                <p class="a-inline-error a-inline-error--plain" id="photoDropError" role="alert" hidden></p>
-                <button type="button" id="openPhotoLibraryBtn" class="btn btn-outline btn-sm photo-library-trigger">Choose from library</button>
-              </div>
-            </div>
-          </details>
-          <div class="field pf-price-field">
-            <label for="f-price">Price</label>
-            <input id="f-price" name="price" type="number" min="0" step="0.01" required inputmode="decimal"/>
-            <p class="field-note" id="pfPriceNote" aria-live="polite"></p>
-          </div>
-          <div class="field">
-            <label for="f-active" class="a-inline-flex-center">
-              <input id="f-active" name="active" type="checkbox" class="a-width-auto" checked/>
-              Show on site
-            </label>
-          </div>
-          <div class="pf-savebar" id="pfSaveBar">
-            <div class="pf-savebar-status">
-              <p class="pf-dirty" id="pfDirty" hidden><span class="pf-dirty-dot" aria-hidden="true"></span>Unsaved changes</p>
-              <div class="pf-progress" id="pfUploadProgress" role="progressbar" aria-label="Uploading photos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span class="pf-progress-bar" id="pfUploadProgressBar"></span></div>
-              <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
-            </div>
-            <div class="modal-actions">
-              <button type="button" class="btn btn-outline" id="cancelEditBtn" hidden>Cancel edit</button>
-              <button type="submit" class="btn btn-primary" id="saveBtn">Add Item</button>
-            </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="saveBtn">Add product</button>
+            <button type="button" class="btn" id="cancelEditBtn">Cancel</button>
+            <span class="muted" id="pfDirty" hidden>Unsaved changes</span>
+            <div id="pfUploadProgress" class="progress" role="progressbar" aria-label="Uploading photos" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden><span id="pfUploadProgressBar"></span></div>
+            <div class="form-status" id="formStatus" role="status" aria-live="polite"></div>
           </div>
         </form>
       </div>
-
-      <div class="admin-card product-list-card">
-        <div class="product-list-head">
-          <h2>Current Items <span class="product-count" id="productCount"></span></h2>
-          <div class="product-tools" id="productCsvSlot"></div>
-        </div>
-        <div class="catalog-controls admin-catalog-controls">
-          <div class="search-field">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35" stroke-linecap="round"/></svg>
-            <input type="search" id="itemSearch" placeholder="Search by name, SKU or tag" aria-label="Search products"/>
-          </div>
-          <select id="itemFilter" class="filter-select" aria-label="Filter by category">
-            <option value="all">All Products</option>
-          </select>
-          <select id="itemSort" class="filter-select" aria-label="Sort by">
-            <option value="collection">By Category</option>
-            <option value="alpha">Alphabetical</option>
-            <option value="price-asc">Lowest Price</option>
-            <option value="price-desc">Highest Price</option>
-            <option value="newest">Newest First</option>
-          </select>
-        </div>
-        <div class="bulk-select-row">
-          <label class="bulk-select-all">
-            <input type="checkbox" id="itemSelectAll"/>
-            <span>Select all</span>
-          </label>
-        </div>
-        <div id="itemList" aria-live="polite"></div>
-        <div class="bulk-action-bar" id="bulkActionBar" role="region" aria-label="Bulk actions for selected items" hidden>
-          <div class="bulk-count">
-            <span id="bulkSelectedCount">0 selected</span>
-            <button type="button" class="bulk-clear" id="bulkClearBtn">Clear</button>
-          </div>
-          <div class="bulk-groups">
-            <div class="bulk-group" role="group" aria-label="Visibility">
-              <span class="bulk-group-label" aria-hidden="true">Visibility</span>
-              <button type="button" id="bulkShowBtn">Show</button>
-              <button type="button" id="bulkHideBtn">Hide</button>
-            </div>
-            <div class="bulk-group" id="bulkEditGroup" role="group" aria-label="Price and tags">
-              <span class="bulk-group-label" aria-hidden="true">Edit</span>
-            </div>
-            <div class="bulk-group bulk-group-danger">
-              <button type="button" class="danger" id="bulkDeleteBtn">Delete</button>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
 
-    <!-- Deleted products: js/admin-products-trash.js -->
-    <div id="trashPanel" class="admin-card" hidden></div>
-
-    <div id="ordersPanel" class="admin-card" hidden>
-      <div class="orders-head">
-        <h2>Orders</h2>
-        <div class="orders-head-tools">
-          <div class="orders-view-toggle" id="ordersViewToggle" role="group" aria-label="Orders view">
-            <button type="button" class="orders-filter-btn active" data-orders-view="list" aria-pressed="true">List</button>
-            <button type="button" class="orders-filter-btn" data-orders-view="calendar" aria-pressed="false">Calendar</button>
-          </div>
-          <button type="button" class="orders-export-btn" id="ordersMatchBtn" aria-expanded="false" aria-controls="ordersMatchTool">Match e-transfers</button>
-          <button type="button" class="orders-export-btn" id="exportOrdersCsvBtn">Export CSV</button>
-        </div>
-      </div>
-      <!-- Admin-only notices (missing migration, live updates) -->
-      <div id="ordersNotices"></div>
-      <!-- Match e-transfers tool, rendered by js/admin-payments.js -->
-      <div id="ordersMatchTool" class="orders-match" hidden></div>
-      <div id="ordersListView">
-        <div class="orders-filter" id="ordersFilter" role="group" aria-label="Filter by status">
-          <button type="button" class="orders-filter-btn active" data-status="all" aria-pressed="true">All <span class="orders-filter-count" data-count-for="all"></span></button>
-          <button type="button" class="orders-filter-btn" data-status="new" aria-pressed="false">New <span class="orders-filter-count" data-count-for="new"></span></button>
-          <button type="button" class="orders-filter-btn" data-status="contacted" aria-pressed="false">Contacted <span class="orders-filter-count" data-count-for="contacted"></span></button>
-          <button type="button" class="orders-filter-btn" data-status="quoted" aria-pressed="false">Quoted <span class="orders-filter-count" data-count-for="quoted"></span></button>
-          <button type="button" class="orders-filter-btn" data-status="fulfilled" aria-pressed="false">Fulfilled <span class="orders-filter-count" data-count-for="fulfilled"></span></button>
-          <button type="button" class="orders-filter-btn" data-status="cancelled" aria-pressed="false">Cancelled <span class="orders-filter-count" data-count-for="cancelled"></span></button>
-        </div>
-        <div class="orders-filter orders-payment-filter" id="ordersPaymentFilter" role="group" aria-label="Filter by payment" hidden>
-          <button type="button" class="orders-filter-btn active" data-payment="all" aria-pressed="true">Any payment</button>
-          <button type="button" class="orders-filter-btn" data-payment="balance_due" aria-pressed="false">Balance due <span class="orders-filter-count" data-pay-count-for="balance_due"></span></button>
-          <button type="button" class="orders-filter-btn" data-payment="awaiting" aria-pressed="false" title="Event within 14 days and money still owing, soonest event first">Awaiting payment <span class="orders-filter-count" data-pay-count-for="awaiting"></span></button>
-          <button type="button" class="orders-filter-btn" data-payment="unpaid" aria-pressed="false">Unpaid <span class="orders-filter-count" data-pay-count-for="unpaid"></span></button>
-          <button type="button" class="orders-filter-btn" data-payment="deposit_paid" aria-pressed="false">Deposit paid <span class="orders-filter-count" data-pay-count-for="deposit_paid"></span></button>
-          <button type="button" class="orders-filter-btn" data-payment="paid" aria-pressed="false">Paid <span class="orders-filter-count" data-pay-count-for="paid"></span></button>
-        </div>
-        <div class="catalog-controls orders-controls">
-          <div class="search-field">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35" stroke-linecap="round"/></svg>
-            <input type="search" id="orderSearch" placeholder="Search name, phone, email, ref, notes" aria-label="Search orders"/>
-          </div>
-          <select id="orderSort" class="filter-select" aria-label="Sort orders">
-            <option value="newest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="event">Event date soonest</option>
-          </select>
-        </div>
-        <div class="orders-date-range" id="ordersDateRange">
-          <label class="orders-upcoming-toggle">
-            <input type="checkbox" id="orderUpcomingOnly"/>
-            <span>Upcoming events only</span>
-          </label>
-          <div class="orders-date-fields">
-            <label class="orders-date-field"><span>Event from</span><input type="date" id="orderDateFrom"/></label>
-            <label class="orders-date-field"><span>to</span><input type="date" id="orderDateTo"/></label>
-            <button type="button" class="orders-export-btn" id="orderDateClear" hidden>Clear dates</button>
-          </div>
-        </div>
-        <div class="bulk-select-row">
-          <label class="bulk-select-all">
-            <input type="checkbox" id="orderSelectAll"/>
-            <span>Select all on this page</span>
-          </label>
-          <span class="orders-result-count" id="ordersResultCount" aria-live="polite"></span>
-        </div>
-        <div id="orderList"></div>
-        <div id="ordersPager" class="orders-pager"></div>
-        <!-- Sticky above the phone bottom bar while orders are selected -->
-        <div class="orders-bulk-bar" id="orderBulkActionBar" role="region" aria-label="Bulk actions" hidden>
-          <div class="orders-bulk-head">
-            <span id="orderBulkSelectedCount">0 selected</span>
-            <button type="button" class="orders-link-btn" id="orderBulkClearBtn">Clear selection</button>
-          </div>
-          <div class="orders-bulk-actions">
-            <button type="button" id="orderBulkContactedBtn">Mark Contacted</button>
-            <button type="button" id="orderBulkQuotedBtn">Mark Quoted</button>
-            <button type="button" id="orderBulkFulfilledBtn">Mark Fulfilled</button>
-            <button type="button" id="orderBulkCancelledBtn">Mark Cancelled</button>
-            <button type="button" class="danger" id="orderBulkDeleteBtn">Delete</button>
-          </div>
-        </div>
-      </div>
-      <!-- Month calendar, rendered by js/admin-orders-calendar.js -->
-      <div id="ordersCalendarView" hidden></div>
-      <div class="orders-tools">
-        <div class="orders-day-sheet">
-          <label for="orderDaySheetDate">Day sheet for</label>
-          <input type="date" id="orderDaySheetDate"/>
-          <button type="button" class="orders-export-btn" id="orderDaySheetBtn">Print day sheet</button>
-        </div>
-        <!-- Customer inspiration photos (orders.attachments, js/admin-orders.js "Order photos") -->
-        <div class="order-photo-tools">
-          <button type="button" class="orders-export-btn" id="cleanupOrderPhotosBtn">Clean up unused photos</button>
-          <span class="form-status" id="orderPhotoToolsStatus" role="status" aria-live="polite"></span>
-        </div>
-      </div>
-      <!-- Message templates editor, rendered by js/admin-orders-messages.js -->
-      <div id="orderMessageTemplates"></div>
-    </div>
-
-    <div id="customersPanel" class="admin-card" hidden></div>
-    <div id="analyticsPanel" class="admin-card" hidden>
-      <div class="orders-head an-head">
-        <h2>Analytics</h2>
-        <button type="button" class="orders-export-btn" id="analyticsExportBtn">Export CSV</button>
-      </div>
-      <div class="orders-filter an-ranges" id="analyticsRangeFilter" role="group" aria-label="Date range">
-        <button type="button" class="orders-filter-btn" data-range="7">Last 7 days</button>
-        <button type="button" class="orders-filter-btn active" data-range="30">Last 30 days</button>
-        <button type="button" class="orders-filter-btn" data-range="90">Last 90 days</button>
-        <button type="button" class="orders-filter-btn" data-range="all">All time</button>
-        <button type="button" class="orders-filter-btn" data-range="custom" aria-controls="analyticsCustomRange">Custom range</button>
-      </div>
-      <form class="analytics-custom-range" id="analyticsCustomRange" hidden>
-        <label for="analyticsFrom">From</label>
-        <input type="date" id="analyticsFrom" required/>
-        <label for="analyticsTo">To</label>
-        <input type="date" id="analyticsTo" required/>
-        <button type="submit" class="btn btn-primary btn-sm">Apply</button>
-      </form>
-      <p class="panel-subtitle">Pairs with <a href="https://clarity.microsoft.com" target="_blank" rel="noopener">Microsoft Clarity</a> (session recordings and heatmaps) for the "why" behind these numbers.</p>
-      <div id="analyticsContent"></div>
-      <details class="an-maintenance">
-        <summary>Maintenance</summary>
-        <div class="an-maintenance-body">
-          <p class="an-maintenance-warning"><strong>Delete old tracking events.</strong> This permanently removes visit events older than the age you pick. It can't be undone, and totals for those dates will drop. Export a CSV first if you want to keep them.</p>
-          <div class="analytics-clear-row">
-            <label for="analyticsClearRange">Delete events</label>
-            <select id="analyticsClearRange" class="order-status-select">
-              <option value="30">Older than 30 days</option>
-              <option value="90">Older than 90 days</option>
-              <option value="180">Older than 180 days</option>
-              <option value="365">Older than 1 year</option>
-            </select>
-            <button type="button" id="analyticsClearBtn" class="btn btn-outline btn-sm an-danger-btn">Clear old events</button>
-            <span id="analyticsClearStatus" class="form-status"></span>
-          </div>
-        </div>
-      </details>
-    </div>
-
-    <div id="deliveryPanel" class="admin-grid" hidden>
-      <div class="admin-card" id="availabilityAdmin"></div>
-      <div class="admin-card" id="deliveryAreaAdmin"></div>
-    </div>
-
-    <div id="collectionsPanel" class="admin-grid" hidden>
-      <div class="admin-card">
-        <h2 id="collectionFormTitle">Add Category</h2>
-        <form id="collectionForm" novalidate>
-          <div class="field">
-            <label for="c-title">Title</label>
-            <input id="c-title" name="title" type="text" required/>
-          </div>
-          <div class="field">
-            <label for="c-tagline">Tagline</label>
-            <input id="c-tagline" name="tagline" type="text"/>
-          </div>
-          <div class="field">
-            <label for="c-sort">Order</label>
-            <input id="c-sort" name="sort_order" type="number" step="1" min="0" value="0"/>
-          </div>
-          <div class="field">
-            <label for="c-photo">Card image (optional)</label>
-            <div class="photo-preview" id="collectionPhotoPreview">No photo</div>
-            <label for="c-photo" class="upload-dropzone photo-upload-dropzone">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4M12 4l-4 4M12 4l4 4" stroke-linecap="round"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" stroke-linecap="round"/></svg>
-              <strong>Click to add a photo</strong>
-              <span>PNG or JPG</span>
-            </label>
-            <input id="c-photo" name="photo" type="file" accept="image/*"/>
-          </div>
-          <div class="form-status" id="collectionFormStatus"></div>
-          <div class="modal-actions">
-            <button type="button" class="btn btn-outline" id="cancelCollectionEditBtn" hidden>Cancel edit</button>
-            <button type="submit" class="btn btn-primary btn-block" id="saveCollectionBtn">Add Category</button>
+    <!-- Website: js/admin-settings.js, js/admin-faq.js, js/admin-gallery.js -->
+    <div id="websitePanel" class="narrow" hidden>
+      <h1>Website</h1>
+      <section class="block">
+        <h2>Contact details</h2>
+        <form id="settingsForm" novalidate>
+            <div class="field"><label for="s-contact_phone">Phone</label><input id="s-contact_phone" name="contact_phone" type="tel" autocomplete="off"/></div>
+            <div class="field"><label for="s-contact_email">Email</label><input id="s-contact_email" name="contact_email" type="email" autocomplete="off"/></div>
+            <div class="field"><label for="s-contact_whatsapp">WhatsApp</label><input id="s-contact_whatsapp" name="contact_whatsapp" type="text"/><p class="muted">A wa.me link, or the number with its country code.</p></div>
+            <details class="fold">
+              <summary>Social links</summary>
+              <p class="muted">A full link, or an @handle for Instagram, TikTok and YouTube. Leave blank to keep the current link.</p>
+            <div class="field"><label for="s-social_instagram">Instagram</label><input id="s-social_instagram" name="social_instagram" type="text"/></div>
+            <div class="field"><label for="s-social_rednote">RedNote</label><input id="s-social_rednote" name="social_rednote" type="text"/></div>
+            <div class="field"><label for="s-social_tiktok">TikTok</label><input id="s-social_tiktok" name="social_tiktok" type="text"/></div>
+            <div class="field"><label for="s-social_youtube">YouTube</label><input id="s-social_youtube" name="social_youtube" type="text"/></div>
+            </details>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="saveSettingsBtn" disabled>Save contact details</button>
+            <div class="form-status" id="settingsFormStatus" role="status" aria-live="polite"></div>
           </div>
         </form>
-      </div>
-      <div class="admin-card">
-        <h2>Current Categories</h2>
-        <div id="collectionList"></div>
-      </div>
-    </div>
-
-    <div id="libraryPanel" hidden>
-      <div class="admin-card">
-        <h2>Photo Library</h2>
-        <p class="panel-subtitle">Every photo you've uploaded, organized into folders. Browse here, or pick from it when adding or editing a product.</p>
-        <nav class="library-breadcrumb" id="libraryTabBreadcrumb" aria-label="Photo folders"></nav>
-        <div class="library-toolbar" role="toolbar" aria-label="Library actions">
-          <div class="library-toolbar-group">
-            <button type="button" class="btn btn-outline btn-sm" id="libraryNewFolderBtn">New folder</button>
-            <input id="libraryUploadInput" class="a-visually-hidden library-upload-input" type="file" accept="image/*" multiple/>
-            <label class="btn btn-outline btn-sm" for="libraryUploadInput">Upload photos</label>
-          </div>
-          <div class="library-toolbar-group">
-            <button type="button" class="btn btn-outline btn-sm" id="findUnusedPhotosBtn">Find unused photos</button>
-          </div>
-        </div>
-        <ul class="library-upload-status" id="libraryUploadStatus" aria-live="polite" hidden></ul>
-        <div class="photo-library-grid" id="libraryTabGrid"></div>
-
-        <div class="unused-photos-section" id="unusedPhotosSection" hidden>
-          <div class="unused-photos-head">
-            <h3>Unused photos</h3>
-            <button type="button" class="icon-btn" id="closeUnusedPhotosBtn" aria-label="Close unused photos">&times;</button>
-          </div>
-          <p class="unused-photos-status" id="unusedPhotosStatus" role="status"></p>
-          <div class="photo-library-grid" id="unusedPhotosGrid"></div>
-          <div class="unused-photos-actions" id="unusedPhotosActions" hidden>
-            <span class="unused-selected-count" id="unusedSelectedCount" aria-live="polite">None selected</span>
-            <button type="button" class="btn btn-outline btn-sm" id="unusedSelectAllBtn">Select all shown</button>
-            <button type="button" class="btn btn-outline btn-sm" id="unusedSelectNoneBtn">Clear selection</button>
-            <button type="button" class="btn btn-primary btn-sm btn-delete-danger" id="deleteUnusedPhotosBtn" disabled>Delete selected</button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Past events gallery: rendered by js/admin-gallery.js -->
-    <div id="galleryPanel" hidden>
-      <div class="admin-card" id="galleryAdmin"></div>
-    </div>
-
-    <div id="navPanel" class="admin-grid" hidden>
-      <div class="admin-card">
-        <h2 id="navFormTitle">Add Nav Item</h2>
-        <form id="navForm" novalidate>
-          <div class="field">
-            <label for="n-label">Label</label>
-            <input id="n-label" name="label" type="text" required/>
-          </div>
-          <div class="field">
-            <label for="n-href">Link (URL)</label>
-            <input id="n-href" name="href" type="text" required placeholder="e.g. category.html?slug=garden-party"/>
-            <p class="field-note">A page on this site, like faq.html, or a full https:// link.</p>
-          </div>
-          <div class="field">
-            <label for="n-icon">Icon</label>
-            <select id="n-icon" name="icon">
-              <option value="none">Default (star)</option>
-              <option value="home">Home</option>
-              <option value="shop">Shop</option>
-              <option value="custom-order">Custom Order</option>
-              <option value="about">About</option>
-              <option value="faq">FAQ</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="n-sort">Order</label>
-            <input id="n-sort" name="sort_order" type="number" step="1" min="0" value="0"/>
-            <p class="field-note">Lower numbers come first. You can also drag items in the list.</p>
-          </div>
-          <div class="field">
-            <label for="n-visible" class="a-inline-flex-center">
-              <input id="n-visible" name="visible" type="checkbox" class="a-width-auto" checked/>
-              Show in nav
-            </label>
-          </div>
-          <div class="form-status" id="navFormStatus"></div>
-          <div class="modal-actions">
-            <button type="button" class="btn btn-outline" id="cancelNavEditBtn" hidden>Cancel edit</button>
-            <button type="submit" class="btn btn-primary btn-block" id="saveNavBtn">Add Nav Item</button>
-          </div>
-        </form>
-      </div>
-      <div class="admin-card">
-        <h2>Current Nav Items</h2>
-        <div id="navList"></div>
-      </div>
-    </div>
-
-    <div id="faqPanel" class="admin-grid" hidden>
-      <div class="admin-card">
-        <h2 id="faqFormTitle">Add FAQ Item</h2>
-        <form id="faqForm" novalidate>
-          <div class="field">
-            <label for="fq-question">Question</label>
-            <input id="fq-question" name="question" type="text" required/>
-          </div>
-          <div class="field">
-            <label for="fq-answer">Answer</label>
-            <textarea id="fq-answer" name="answer" required placeholder="Separate paragraphs with a blank line"></textarea>
-          </div>
-          <div class="field">
-            <label for="fq-sort">Order</label>
-            <input id="fq-sort" name="sort_order" type="number" step="1" min="0" value="0"/>
-            <p class="field-note">Lower numbers come first. You can also drag questions in the list.</p>
-          </div>
-          <div class="field">
-            <label for="fq-open" class="a-inline-flex-center">
-              <input id="fq-open" name="is_open_default" type="checkbox" class="a-width-auto"/>
-              Open by default
-            </label>
-            <p class="field-note">The answer starts expanded on the public FAQ page.</p>
-          </div>
-          <div class="form-status" id="faqFormStatus"></div>
-          <div class="modal-actions">
-            <button type="button" class="btn btn-outline" id="cancelFaqEditBtn" hidden>Cancel edit</button>
-            <button type="submit" class="btn btn-primary btn-block" id="saveFaqBtn">Add FAQ Item</button>
-          </div>
-        </form>
-      </div>
-      <div class="admin-card">
-        <h2>Current FAQ Items</h2>
+      </section>
+      <section class="block">
+        <h2>Questions and answers (FAQ)</h2>
         <div id="faqList"></div>
-      </div>
+        <form id="faqForm" novalidate>
+          <h3 id="faqFormTitle">Add question</h3>
+          <div class="field"><label for="fq-question">Question</label><input id="fq-question" name="question" type="text" required/></div>
+          <div class="field"><label for="fq-answer">Answer</label><textarea id="fq-answer" name="answer" rows="4" required></textarea></div>
+          <details class="fold">
+            <summary>More options</summary>
+            <div class="field"><label for="fq-sort">Order (lower comes first)</label><input id="fq-sort" name="sort_order" type="number" step="1" min="0" value="0"/></div>
+            <label class="check" for="fq-open"><input id="fq-open" name="is_open_default" type="checkbox"/> Answer starts open on the FAQ page</label>
+          </details>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" id="saveFaqBtn">Add question</button>
+            <button type="button" class="btn" id="cancelFaqEditBtn" hidden>Cancel</button>
+            <div class="form-status" id="faqFormStatus" role="status" aria-live="polite"></div>
+          </div>
+        </form>
+      </section>
+      <section class="block" id="galleryAdmin"></section>
     </div>
 
-    <div id="settingsPanel" class="admin-card settings-panel" hidden>
-      <!-- Layout: the sub-nav (#settingsSubnav) is the left column on desktop
-           and a chip row on phones. Each form fieldset, every card another
-           script appends to this panel (before #backupAdmin, or through
-           window.addSettingsSection()), and #backupAdmin itself is a page
-           shown one at a time. See js/admin-content-ui.js. -->
-      <div class="settings-head" data-settings-own>
-        <div>
-          <h2 id="settingsTitle">Business</h2>
-          <p class="panel-subtitle" id="settingsSubtitle">Contact details, orders, payments and colours. Changes go live when you save.</p>
-        </div>
-        <div class="settings-head-actions">
-          <button type="button" class="btn btn-outline btn-sm" id="settingsHistoryBtn">History</button>
-          <button type="button" class="btn btn-outline btn-sm" id="settingsPreviewBtn" title="Open the site in a new tab with your unsaved changes">Preview</button>
-          <a class="btn btn-outline btn-sm" id="settingsEditOnPageLink" href="index.html?edit=1" target="_blank" rel="noopener" title="Open the site with the on-page editor switched on">Edit on page</a>
-        </div>
-      </div>
-      <nav class="settings-subnav" id="settingsSubnav" aria-label="Settings sections" data-settings-own></nav>
-      <form id="settingsForm" class="settings-page" novalidate>
-        <fieldset class="settings-fieldset" data-settings-section="hero" data-settings-title="Hero &amp; branding">
-          <legend>Hero &amp; branding</legend>
-          <div class="field">
-            <label for="s-hero_heading">Headline</label>
-            <input id="s-hero_heading" name="hero_heading" type="text" maxlength="120"/>
-            <p class="field-note">The big line at the top of the homepage. Leave blank to keep the built-in headline.</p>
-          </div>
-          <div class="field"><label for="s-hero_subtext">Subtext</label><textarea id="s-hero_subtext" name="hero_subtext"></textarea></div>
-          <div class="field">
-            <label for="s-hero_cta_text">Button text</label>
-            <input id="s-hero_cta_text" name="hero_cta_text" type="text" maxlength="40"/>
-            <p class="field-note">Keep it short, e.g. "Shop now".</p>
-          </div>
-          <div class="field">
-            <label for="s-hero_image">Hero image</label>
-            <div class="photo-preview" id="heroPhotoPreview">No photo</div>
-            <label for="s-hero_image" class="upload-dropzone photo-upload-dropzone">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4M12 4l-4 4M12 4l4 4" stroke-linecap="round"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" stroke-linecap="round"/></svg>
-              <strong>Click to add a photo</strong>
-              <span>PNG or JPG, wide (landscape) works best</span>
-            </label>
-            <input id="s-hero_image" type="file" accept="image/*"/>
-          </div>
-          <div class="field">
-            <label for="s-logo_image">Logo</label>
-            <div class="photo-preview" id="logoPhotoPreview">No photo</div>
-            <label for="s-logo_image" class="upload-dropzone photo-upload-dropzone">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4M12 4l-4 4M12 4l4 4" stroke-linecap="round"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" stroke-linecap="round"/></svg>
-              <strong>Click to add a photo</strong>
-              <span>PNG with a transparent background looks best</span>
-            </label>
-            <input id="s-logo_image" type="file" accept="image/*"/>
-          </div>
-        </fieldset>
-        <fieldset class="settings-fieldset" data-settings-section="contact" data-settings-title="Contact">
-          <legend>Contact</legend>
-          <div class="field">
-            <label for="s-contact_phone">Phone</label>
-            <input id="s-contact_phone" name="contact_phone" type="tel" autocomplete="off" placeholder="+1 555 123 4567"/>
-            <p class="field-note">Shown in the footer as a tap-to-call link.</p>
-          </div>
-          <div class="field"><label for="s-contact_email">Email</label><input id="s-contact_email" name="contact_email" type="email" autocomplete="off" placeholder="hello@example.com"/></div>
-          <div class="field">
-            <label for="s-contact_whatsapp">WhatsApp</label>
-            <input id="s-contact_whatsapp" name="contact_whatsapp" type="text" placeholder="https://wa.me/15551234567"/>
-            <p class="field-note">A wa.me link, or just the number with its country code (it's turned into a link for you).</p>
-          </div>
-        </fieldset>
-        <fieldset class="settings-fieldset" data-settings-section="social" data-settings-title="Social">
-          <legend>Social</legend>
-          <p class="field-note settings-section-note">Paste a full profile link, or just an @handle for Instagram, TikTok and YouTube. Leave blank to keep the current link.</p>
-          <div class="field"><label for="s-social_instagram">Instagram</label><input id="s-social_instagram" name="social_instagram" type="text" placeholder="@yourhandle or https://instagram.com/…"/></div>
-          <div class="field"><label for="s-social_rednote">RedNote</label><input id="s-social_rednote" name="social_rednote" type="text" placeholder="https://www.xiaohongshu.com/user/profile/…"/></div>
-          <div class="field"><label for="s-social_tiktok">TikTok</label><input id="s-social_tiktok" name="social_tiktok" type="text" placeholder="@yourhandle or https://tiktok.com/@…"/></div>
-          <div class="field"><label for="s-social_youtube">YouTube</label><input id="s-social_youtube" name="social_youtube" type="text" placeholder="@yourchannel or https://youtube.com/@…"/></div>
-        </fieldset>
-        <fieldset class="settings-fieldset" data-settings-section="about" data-settings-title="About page">
-          <legend>About page</legend>
-          <div class="field"><label for="s-about_intro_1">Intro paragraph 1</label><textarea id="s-about_intro_1" name="about_intro_1"></textarea></div>
-          <div class="field"><label for="s-about_intro_2">Intro paragraph 2</label><textarea id="s-about_intro_2" name="about_intro_2"></textarea></div>
-          <div class="settings-subgroup">
-            <h3>Highlight 1</h3>
-            <div class="field"><label for="s-about_highlight_1_heading">Heading</label><input id="s-about_highlight_1_heading" name="about_highlight_1_heading" type="text"/></div>
-            <div class="field"><label for="s-about_highlight_1_body">Body</label><textarea id="s-about_highlight_1_body" name="about_highlight_1_body"></textarea></div>
-          </div>
-          <div class="settings-subgroup">
-            <h3>Highlight 2</h3>
-            <div class="field"><label for="s-about_highlight_2_heading">Heading</label><input id="s-about_highlight_2_heading" name="about_highlight_2_heading" type="text"/></div>
-            <div class="field"><label for="s-about_highlight_2_body">Body</label><textarea id="s-about_highlight_2_body" name="about_highlight_2_body"></textarea></div>
-          </div>
-          <div class="settings-subgroup">
-            <h3>Highlight 3</h3>
-            <div class="field"><label for="s-about_highlight_3_heading">Heading</label><input id="s-about_highlight_3_heading" name="about_highlight_3_heading" type="text"/></div>
-            <div class="field"><label for="s-about_highlight_3_body">Body</label><textarea id="s-about_highlight_3_body" name="about_highlight_3_body"></textarea></div>
-          </div>
-        </fieldset>
-        <fieldset class="settings-fieldset" data-settings-section="theme" data-settings-title="Theme colours">
-          <legend>Theme colours</legend>
-          <div class="settings-theme-grid">
-            <div class="settings-theme-fields">
-              <div class="field settings-color-field"><label for="s-theme_coral">Accent (coral)</label><div class="settings-color-row"><input id="s-theme_coral" name="theme_coral" type="color" value="#ff7f7f"/><input type="text" class="settings-hex" data-hex-for="s-theme_coral" aria-label="Accent colour hex code" maxlength="7" spellcheck="false" autocomplete="off"/></div><p class="field-note">Buttons, links and highlights.</p></div>
-              <div class="field settings-color-field"><label for="s-theme_blush">Blush</label><div class="settings-color-row"><input id="s-theme_blush" name="theme_blush" type="color" value="#f8c4c4"/><input type="text" class="settings-hex" data-hex-for="s-theme_blush" aria-label="Blush colour hex code" maxlength="7" spellcheck="false" autocomplete="off"/></div><p class="field-note">Soft backgrounds and badges.</p></div>
-              <div class="field settings-color-field"><label for="s-theme_baby_blue">Baby blue</label><div class="settings-color-row"><input id="s-theme_baby_blue" name="theme_baby_blue" type="color" value="#b9dcf3"/><input type="text" class="settings-hex" data-hex-for="s-theme_baby_blue" aria-label="Baby blue colour hex code" maxlength="7" spellcheck="false" autocomplete="off"/></div></div>
-              <div class="field settings-color-field"><label for="s-theme_soft_yellow">Soft yellow</label><div class="settings-color-row"><input id="s-theme_soft_yellow" name="theme_soft_yellow" type="color" value="#ffd66b"/><input type="text" class="settings-hex" data-hex-for="s-theme_soft_yellow" aria-label="Soft yellow colour hex code" maxlength="7" spellcheck="false" autocomplete="off"/></div></div>
-              <div class="field settings-color-field"><label for="s-theme_brown">Text (brown)</label><div class="settings-color-row"><input id="s-theme_brown" name="theme_brown" type="color" value="#4a3028"/><input type="text" class="settings-hex" data-hex-for="s-theme_brown" aria-label="Text colour hex code" maxlength="7" spellcheck="false" autocomplete="off"/></div><p class="field-note">Body text and headings.</p></div>
-            </div>
-            <div class="settings-theme-preview-wrap">
-              <p class="settings-theme-preview-label">Preview</p>
-              <div class="settings-theme-preview" id="themePreview" aria-hidden="true">
-                <div class="tp-card">
-                  <span class="tp-badge">New</span>
-                  <strong class="tp-title">Pastel Party Bouquet</strong>
-                  <span class="tp-text">Hand-tied balloons in your colours.</span>
-                  <span class="tp-btn">Add to cart</span>
-                  <span class="tp-link">See details</span>
-                </div>
-                <div class="tp-chips"><span class="tp-chip tp-chip-blue">Kids</span><span class="tp-chip tp-chip-yellow">Birthday</span></div>
-              </div>
-              <div class="settings-contrast" id="themeContrastNote" role="status" aria-live="polite"></div>
-            </div>
-          </div>
-        </fieldset>
-        <fieldset class="settings-fieldset" data-settings-section="seo" data-settings-title="SEO &amp; sharing">
-          <legend>SEO &amp; sharing</legend>
-          <p class="field-note settings-section-note">How each page shows up in Google and when a link is shared. Leave a field blank to keep the page's built-in text.</p>
-          <div class="field">
-            <label for="s-seo_og_image_file">Default share image</label>
-            <div class="photo-preview settings-og-preview" id="ogImagePreview">None, each page uses its built-in image</div>
-            <label for="s-seo_og_image_file" class="upload-dropzone photo-upload-dropzone">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4M12 4l-4 4M12 4l4 4" stroke-linecap="round"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" stroke-linecap="round"/></svg>
-              <strong>Click to add an image</strong>
-              <span>1200 × 630 px works best, shown when a link is shared</span>
-            </label>
-            <input id="s-seo_og_image_file" type="file" accept="image/*"/>
-            <button type="button" class="btn btn-ghost btn-sm" id="ogImageClearBtn" hidden>Remove share image</button>
-          </div>
-          <div class="seo-pages" id="seoPagesContainer"></div>
-        </fieldset>
-        <div class="form-status" id="settingsFormStatus" role="status" aria-live="polite"></div>
-        <button type="submit" class="btn btn-primary btn-block" id="saveSettingsBtn">Save Settings</button>
-      </form>
-      <!-- Sticky "Unsaved changes" bar (js/admin-content-ui.js) -->
-      <div class="settings-savebar" id="settingsSaveBar" hidden data-settings-own role="region" aria-label="Unsaved settings">
-        <span class="settings-savebar-text"><span class="settings-savebar-dot" aria-hidden="true"></span>Unsaved changes</span>
-        <span class="settings-savebar-actions">
-          <button type="button" class="btn btn-ghost btn-sm" id="settingsDiscardBtn">Discard</button>
-          <button type="button" class="btn btn-primary btn-sm" id="settingsSaveBarBtn">Save</button>
-        </span>
-      </div>
-      <!-- Filled in by js/admin-backup.js -->
-      <section class="backup-section" id="backupAdmin" data-settings-title="Backup" data-settings-group="account"></section>
+    <!-- Settings: one block per script; account blocks are added by
+         js/admin-auth-extras.js just above #backupAdmin. -->
+    <div id="settingsPanel" class="narrow" hidden>
+      <h1>Settings</h1>
+      <section class="block" id="deliveryAreaAdmin"></section>
+      <section class="block" id="availabilityAdmin"></section>
+      <section class="block" id="checkoutRulesAdmin"></section>
+      <section class="block" id="backupAdmin"></section>
     </div>
-
-    <!-- Reviews: rendered by js/admin-reviews.js -->
-    <div id="reviewsPanel" class="admin-card" hidden></div>
-
-    <!-- Activity log: rendered by js/admin-audit.js -->
-    <div id="activityPanel" class="admin-card" hidden></div>
   </div>
 
 </main>
-</div>
-
-<!-- Phone section bar (see #adminNav above); built by renderAdminNav(). -->
-<nav class="admin-bottombar" id="adminBottomBar" aria-label="Admin sections" hidden></nav>
 
 <script src="js/products.js"></script>
 <script>window.COLLECTIONS = COLLECTIONS;</script>
@@ -790,11 +287,9 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.min.js" integrity="sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+" crossorigin="anonymous"></script>
 <script src="js/supabase-config.js"></script>
 <script src="js/pricing.js"></script>
-<script src="js/admin-theme.js"></script>
 <script src="js/colours.js"></script>
 <script src="js/admin-core.js"></script>
 <script src="js/admin-ui.js"></script>
-<script src="js/admin-simplify.js"></script>
 <script>
 /* Safety net: if js/admin-ui.js failed to load, fall back to the browser's own dialogs so nothing breaks. */
 (function () {
@@ -806,44 +301,19 @@
   window.adminToast = function (m, o) { if (o && o.kind === "error") window.alert(m); return function () {}; };
 })();
 </script>
-<script src="js/admin-collections.js"></script>
 <script src="js/admin-products.js"></script>
-<script src="js/admin-library.js"></script>
-<script src="js/admin-nav.js"></script>
+<script src="js/admin-products-form.js"></script>
+<script src="js/admin-products-colours.js"></script>
 <script src="js/admin-faq.js"></script>
 <script src="js/admin-settings.js"></script>
 <script src="js/admin-payments-core.js"></script>
 <script src="js/admin-orders.js"></script>
-<script src="js/admin-charts.js"></script>
-<script src="js/admin-analytics.js"></script>
-<script src="js/admin-orders-messages.js"></script>
-<script src="js/admin-orders-print.js"></script>
-<script src="js/admin-orders-calendar.js"></script>
 <script src="js/admin-payments.js"></script>
-<script src="js/admin-quotes.js"></script>
-<script src="js/admin-customers.js"></script>
-<script src="js/admin-content-history.js"></script>
-<script src="js/admin-content-ui.js"></script>
-<script src="js/admin-payments-settings.js"></script>
-<script src="js/admin-content-alt.js"></script>
-<script src="js/admin-colours.js"></script>
-
-<script src="js/admin-notifications.js"></script>
 <script src="js/admin-auth-extras.js"></script>
-<script src="js/admin-audit.js"></script>
-<script src="js/admin-products-form.js"></script>
-<script src="js/admin-products-colours.js"></script>
-<script src="js/admin-products-import.js"></script>
-<script src="js/admin-products-bulk.js"></script>
-<script src="js/admin-products-trash.js"></script>
 <script src="js/admin-backup.js"></script>
-<script src="js/admin-restore.js"></script>
 <script src="js/admin-availability.js"></script>
 <script src="js/admin-delivery-areas.js"></script>
 <script src="js/admin-checkout-rules.js"></script>
 <script src="js/admin-gallery.js"></script>
-<script src="js/admin-reviews.js"></script>
-<script src="js/admin-reviews-settings.js"></script>
-<script src="js/admin-overview.js"></script>
 </body>
 </html>

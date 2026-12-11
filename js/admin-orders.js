@@ -1,69 +1,60 @@
-/* Admin "Orders" tab: a compact, server-paged order list (status, payment,
-   search, date filters pushed into the Supabase query), a slide-over
-   detail drawer per order (contact, items, payment editor, status, photos,
-   private notes, timeline), bulk actions, CSV export, and live updates via
-   Supabase Realtime. Uses helpers from js/admin-core.js.
-
-   Companion files (loaded after this one, see admin.html):
-     js/admin-orders-messages.js  message templates (window.AdminOrderMessages)
-     js/admin-orders-print.js     work order / day sheet (window.AdminOrderPrint)
-     js/admin-orders-calendar.js  month calendar (window.AdminOrderCalendar)
-   They call the plain helper functions below (formatOrderMoney,
-   orderEventIso, openOrderDrawer, logOrderEvent, ...), which are global
-   like every other top-level admin function.
+/* Admin "Orders" screen: one table of orders (what to show, and a search
+   box), and one order at a time with its contact details, items, payment,
+   status, photos and private notes. Money is recorded by js/admin-payments.js.
+   Uses helpers from js/admin-core.js.
 
    Orders v2 (supabase-migrations/10-orders-v2.sql) adds items, numeric
    totals, event_on, payments, the Quoted status and order_events. Until it
    has been run, ordersSchemaV2 is false and everything falls back to the
-   old free-text columns, with a notice at the top of the tab. */
-
-/* ===== Orders ===== */
+   old free-text columns, with a notice above the list. */
 
 const ORDER_STATUSES = ["new", "contacted", "quoted", "fulfilled", "cancelled"];
+
 const ORDER_PAYMENT_STATUSES = ["unpaid", "deposit_paid", "paid", "refunded"];
+
 const ORDER_PAYMENT_LABELS = { unpaid: "Unpaid", deposit_paid: "Deposit paid", paid: "Paid", refunded: "Refunded" };
+
 const ORDERS_PAGE_SIZE = 50;
+
 const ORDERS_MIGRATION_FILE = "supabase-migrations/10-orders-v2.sql";
+
 const ORDERS_CURRENCY = "$";
 
-let ordersStatusFilter = "all";
-let ordersPaymentFilter = "all";
+/* What the "Show" box offers. "open" is everything still waiting on you. */
+const ORDER_OPEN_STATUSES = ["new", "contacted", "quoted"];
+let ordersShow = "open";
 let ordersSearchQuery = "";
-let ordersSortMode = "newest";
-let ordersUpcomingOnly = false;
-let ordersDateFrom = "";
-let ordersDateTo = "";
 let ordersPage = 0;
 let ordersTotalMatching = 0;
+
 // The rows of the current page, as last fetched.
 let ordersAllCache = [];
+
 // null = not checked yet; then true/false. See detectOrdersSchema().
 let ordersSchemaV2 = null;
+
 let ordersHasAdminNotes = null;
+
 // null unknown, then true/false: supabase-migrations/80-payments.sql
 // (payment_reference, quote_sent_at). See js/admin-payments.js.
 let ordersHasPaymentRef = null;
+
 // Bumped on every list fetch so a slow, older response can't overwrite a
 // newer one (fast typing in the search box).
 let ordersFetchSeq = 0;
+
 // Unsaved admin-note text per order id, so a re-render doesn't wipe a
 // half-typed note.
 const orderNoteDrafts = new Map();
+
 // Note text currently being saved per order id — blur and the Save button
 // can both fire for one edit, and the second shouldn't send it again.
 const orderNoteSavesInFlight = new Map();
-// Separate from selectedProductIds (Products tab). IDs as strings. Kept
-// across pages, so a selection can span several pages.
-let selectedOrderIds = new Set();
-// The rows currently on screen, for "select all on this page".
-let ordersVisibleCache = [];
 
-// Detail drawer state.
+// The order open on screen, and whether it has unsaved edits.
 let orderDrawerOrder = null;
 let orderDrawerOpener = null;
 let orderDrawerDirty = false;
-
-/* ----- Small formatting helpers (also used by the companion files) ----- */
 
 function orderKindLabel(kind) {
   return kind === "custom" ? "Custom order" : "Checkout";
@@ -91,13 +82,6 @@ function ordersLocalIso(d) {
 
 function ordersTodayIso() {
   return ordersLocalIso(new Date());
-}
-
-function ordersNextIso(iso) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
-  if (!m) return iso;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1);
-  return ordersLocalIso(d);
 }
 
 /* "Sat, Oct 18" (plus the year when it isn't this year). */
@@ -135,6 +119,7 @@ function formatOrderMoney(value) {
 
 // Shown when a write touches something the live database doesn't have yet.
 const ORDERS_SQL_HINT = "run it in the Supabase SQL Editor";
+
 const ORDERS_V2_HINT = `needs ${ORDERS_MIGRATION_FILE}, ${ORDERS_SQL_HINT}`;
 
 /* True when a Supabase error means a column doesn't exist yet — PostgREST
@@ -212,13 +197,6 @@ function orderEventLabel(order) {
   return [friendlyOrderDay(iso), time].filter(Boolean).join(" · ");
 }
 
-// Compared by calendar day, so an event earlier today still counts as
-// upcoming. Empty/unparseable dates never do.
-function isUpcomingOrder(order) {
-  const iso = orderEventIso(order);
-  return Boolean(iso) && iso >= ordersTodayIso();
-}
-
 function orderItems(order) {
   return Array.isArray(order && order.items) ? order.items.filter((l) => l && typeof l === "object") : [];
 }
@@ -261,14 +239,6 @@ function orderBalance(order) {
   if (total === null) return null;
   const paid = orderAmountNumber(order.amount_paid) || 0;
   return Math.max(0, Math.round((total - paid) * 100) / 100);
-}
-
-function orderHasBalanceDue(order) {
-  if (!ordersSchemaV2 || !order) return false;
-  if ((order.status || "new") === "cancelled") return false;
-  if (order.payment_status === "paid" || order.payment_status === "refunded") return false;
-  const balance = orderBalance(order);
-  return balance !== null && balance > 0;
 }
 
 /* The total shown in the list: numeric when there is one, else the old
@@ -346,30 +316,14 @@ async function detectOrdersSchema() {
     else if (isMissingColumnError(notes.error, "admin_notes")) ordersHasAdminNotes = false;
   }
   renderOrdersNotices();
-  const payFilter = document.getElementById("ordersPaymentFilter");
-  if (payFilter) payFilter.hidden = !ordersSchemaV2;
 }
-
-let ordersLiveState = "off"; // off | connecting | live | unavailable
-let ordersNewOrderNotices = []; // [{ id, name }]
 
 function renderOrdersNotices() {
   const el = document.getElementById("ordersNotices");
   if (!el) return;
   const parts = [];
   if (ordersSchemaV2 === false) {
-    parts.push(`<p class="orders-notice">Payments, the Quoted status, real event dates for the calendar and the order timeline ${escapeHtml(ORDERS_V2_HINT)}. Everything else works as before.</p>`);
-  }
-  if (ordersSchemaV2 && ordersHasPaymentRef === false) {
-    parts.push(`<p class="orders-notice">Payment references, the "Awaiting payment" view and quote reminders need supabase-migrations/80-payments.sql, ${escapeHtml(ORDERS_SQL_HINT)}. Recording payments works without it.</p>`);
-  }
-  ordersNewOrderNotices.forEach((n) => {
-    parts.push(`<p class="orders-notice orders-notice-new">New order from <strong>${escapeHtml(n.name || "a customer")}</strong>
-      <button type="button" class="orders-link-btn" data-notice-open="${escapeHtml(String(n.id))}">Open</button>
-      <button type="button" class="orders-link-btn" data-notice-dismiss="${escapeHtml(String(n.id))}" aria-label="Dismiss">Dismiss</button></p>`);
-  });
-  if (ordersLiveState === "live") {
-    parts.push(`<p class="orders-live-indicator"><span class="orders-live-dot" aria-hidden="true"></span>Live: new orders appear automatically</p>`);
+    parts.push(`<p class="orders-notice">Payments, the Quoted status and event dates ${escapeHtml(ORDERS_V2_HINT)}. Everything else works as before.</p>`);
   }
   el.innerHTML = parts.join("");
 }
@@ -385,12 +339,9 @@ function orderSearchWords() {
     .slice(0, 6);
 }
 
-/* Adds every active filter except paging/sort to a query. `skipStatus`
-   leaves the status filter off (used for the per-status counts). */
-function applyOrderFilters(query, { skipStatus = false, skipPayment = false } = {}) {
+/* The search box, applied in the database so it covers every page. */
+function applyOrderSearch(query) {
   let q = query;
-  if (!skipStatus && ordersStatusFilter !== "all") q = q.eq("status", ordersStatusFilter);
-  if (!skipPayment && ordersSchemaV2 && ordersPaymentFilter !== "all") q = applyPaymentFilter(q, ordersPaymentFilter);
   const columns = ["name", "phone", "email", "address", "notes", "summary"];
   if (ordersHasAdminNotes) columns.push("admin_notes");
   if (ordersHasPaymentRef) columns.push("payment_reference");
@@ -405,85 +356,55 @@ function applyOrderFilters(query, { skipStatus = false, skipPayment = false } = 
     if (/^[\d\s()+\-.]+$/.test(word) && digits.length >= 3) ors.push(`phone.ilike.%${digits.split("").join("%")}%`);
     q = q.or(ors.join(","));
   });
-  const today = ordersTodayIso();
-  const dateCol = ordersSchemaV2 ? "event_on" : "event_date";
-  if (ordersUpcomingOnly) q = q.gte(dateCol, today);
-  if (ordersDateFrom) q = q.gte(dateCol, ordersDateFrom);
-  if (ordersDateTo) q = ordersSchemaV2 ? q.lte("event_on", ordersDateTo) : q.lt("event_date", ordersNextIso(ordersDateTo));
   return q;
 }
 
-/* "Balance due" = still owes money: unpaid or deposit paid, has a total,
-   not cancelled. (The exact balance is checked per row; the database
-   can't compare total_amount with amount_paid in a filter.) */
-function applyPaymentFilter(query, filter) {
-  if (filter === "balance_due") {
-    return query.in("payment_status", ["unpaid", "deposit_paid"]).neq("status", "cancelled").gt("total_amount", 0);
-  }
-  // Events within 14 days (or up to 14 days past) that still owe money; see
-  // js/admin-payments.js.
-  if (filter === "awaiting") {
-    const today = ordersTodayIso();
-    const shift = (n) => { const d = new Date(today + "T00:00:00"); d.setDate(d.getDate() + n); return ordersLocalIso(d); };
-    return query.in("payment_status", ["unpaid", "deposit_paid"]).neq("status", "cancelled").gt("total_amount", 0)
-      .gte("event_on", shift(-14)).lte("event_on", shift(14));
-  }
-  return query.eq("payment_status", filter);
+/* One slice of orders with the given statuses (null = all). Open orders are
+   listed soonest event first; finished ones latest first. Undated go last. */
+function ordersQuery(statuses, { soonestFirst, head = false } = {}) {
+  let q = getSupabaseClient().from("orders").select(head ? "id" : "*", head ? { count: "exact", head: true } : { count: "exact" });
+  if (statuses) q = q.in("status", statuses);
+  q = applyOrderSearch(q);
+  if (head) return q;
+  return q
+    .order(ordersSchemaV2 ? "event_on" : "event_date", { ascending: soonestFirst, nullsFirst: false })
+    .order("created_at", { ascending: false });
 }
 
-function applyOrderSort(query) {
-  if (ordersSchemaV2 && ordersPaymentFilter === "awaiting") {
-    return query.order("event_on", { ascending: true, nullsFirst: false }).order("created_at", { ascending: false });
-  }
-  if (ordersSortMode === "oldest") return query.order("created_at", { ascending: true });
-  if (ordersSortMode === "event") {
-    const col = ordersSchemaV2 ? "event_on" : "event_date";
-    return query.order(col, { ascending: true, nullsFirst: false }).order("created_at", { ascending: false });
-  }
-  return query.order("created_at", { ascending: false });
-}
-
-function buildOrdersPageQuery() {
-  const client = getSupabaseClient();
-  // select("*") rather than a column list so loading keeps working on a
-  // database without the newer columns.
-  let q = client.from("orders").select("*", { count: "exact" });
-  q = applyOrderSort(applyOrderFilters(q));
+/* The current page. In "Open orders" the new ones come first, across pages,
+   so one without a date can't hide at the bottom. A database can't express
+   that as one sort without a migration, hence two queries. */
+async function fetchOrdersPage() {
   const from = ordersPage * ORDERS_PAGE_SIZE;
-  return q.range(from, from + ORDERS_PAGE_SIZE - 1);
+  const size = ORDERS_PAGE_SIZE;
+  if (ordersShow !== "open") {
+    const statuses = ordersShow === "all" ? null : [ordersShow];
+    return ordersQuery(statuses, { soonestFirst: false }).range(from, from + size - 1);
+  }
+  const newHead = await ordersQuery(["new"], { head: true });
+  if (newHead.error) return newHead;
+  const newCount = newHead.count || 0;
+  let rows = [];
+  if (from < newCount) {
+    const res = await ordersQuery(["new"], { soonestFirst: true }).range(from, Math.min(from + size, newCount) - 1);
+    if (res.error) return res;
+    rows = res.data || [];
+  }
+  const rest = ORDER_OPEN_STATUSES.filter((s) => s !== "new");
+  const need = size - rows.length;
+  const restFrom = Math.max(0, from - newCount);
+  const restRes = need > 0
+    ? await ordersQuery(rest, { soonestFirst: true }).range(restFrom, restFrom + need - 1)
+    : await ordersQuery(rest, { head: true });
+  if (restRes.error) return restRes;
+  return { data: rows.concat(restRes.data || []), count: newCount + (restRes.count || 0), error: null };
 }
 
-/* Per-status and per-payment counts for the filter pills, plus the tab
-   badge (new orders). Head-only count queries, so no rows are downloaded.
-   The counts ignore search/date filters: they answer "how many orders are
-   New", not "how many match what I typed". */
+/* The "(2 new)" next to Orders in the top row. */
 async function refreshOrderCounts() {
-  const client = getSupabaseClient();
-  const head = () => client.from("orders").select("id", { count: "exact", head: true });
-  const statusKeys = ["all", ...ORDER_STATUSES];
-  const payKeys = ordersSchemaV2 ? ["balance_due", "awaiting", "unpaid", "deposit_paid", "paid"] : [];
-  const results = await Promise.all([
-    ...statusKeys.map((s) => (s === "all" ? head() : head().eq("status", s))),
-    ...payKeys.map((p) => applyPaymentFilter(head(), p))
-  ]);
-  results.slice(0, statusKeys.length).forEach((res, i) => {
-    const el = document.querySelector(`#ordersFilter .orders-filter-count[data-count-for="${statusKeys[i]}"]`);
-    if (el) el.textContent = res.error || res.count == null ? "" : String(res.count);
-  });
-  results.slice(statusKeys.length).forEach((res, i) => {
-    const el = document.querySelector(`#ordersPaymentFilter .orders-filter-count[data-pay-count-for="${payKeys[i]}"]`);
-    if (el) el.textContent = res.error || res.count == null ? "" : String(res.count);
-  });
-  const newRes = results[statusKeys.indexOf("new")];
-  const badge = document.getElementById("ordersBadge");
-  if (badge && newRes && !newRes.error) {
-    if (newRes.count > 0) {
-      badge.textContent = String(newRes.count);
-      show(badge);
-    } else {
-      hide(badge);
-    }
-  }
+  const res = await getSupabaseClient().from("orders").select("id", { count: "exact", head: true }).eq("status", "new");
+  const el = document.getElementById("ordersNewCount");
+  if (el && !res.error) el.textContent = res.count > 0 ? ` (${res.count} new)` : "";
 }
 
 /* Re-fetches the current page (and the counts). Called on tab entry, by
@@ -499,9 +420,7 @@ async function refreshOrderList(opts) {
   if (!options.skipCounts) refreshOrderCounts().catch(() => {});
 
   const seq = ++ordersFetchSeq;
-  // Skeleton rows only when no rows are on screen yet (first load, or after
-  // an empty/error state); a refresh keeps the current rows in place.
-  if (!listEl.querySelector(".order-row:not(.order-row-skeleton)")) renderOrderListLoading(listEl);
+  if (!listEl.childElementCount) listEl.innerHTML = `<p role="status">Loading orders...</p>`;
   listEl.setAttribute("aria-busy", "true");
   let { data, error, count } = await runOrdersPageQuery();
   if (error && ordersHasAdminNotes && isMissingColumnError(error, "admin_notes")) {
@@ -535,199 +454,69 @@ async function refreshOrderList(opts) {
 
   renderOrderList();
   renderOrdersPager();
-  checkOrderPhotosSchema();
-  if (ordersView === "calendar" && window.AdminOrderCalendar && !options.skipCalendar) window.AdminOrderCalendar.refresh();
 }
 
-/* ----- List rendering ----- */
-
-/* Badges: the shared .a-badge with a domain colour pair from
-   css/admin-tokens.css (--a-status-<name>). The label always says the state. */
-const ORDER_PAYMENT_BADGE = { unpaid: "unpaid", deposit_paid: "deposit", paid: "paid", refunded: "refunded" };
-
-function orderStatusPill(status) {
-  const s = ORDER_STATUSES.includes(status) ? status : "new";
-  return `<span class="a-badge a-badge--status-${s} order-badge">${escapeHtml(orderStatusLabel(s))}</span>`;
-}
-
-function orderPaymentPill(order) {
-  if (!ordersSchemaV2) return "";
-  const p = ORDER_PAYMENT_STATUSES.includes(order.payment_status) ? order.payment_status : "unpaid";
-  return `<span class="a-badge a-badge--status-${ORDER_PAYMENT_BADGE[p]} order-badge">${escapeHtml(orderPaymentLabel(p))}</span>`;
-}
-
-function orderBalancePill(order) {
-  if (!orderHasBalanceDue(order)) return "";
-  return `<span class="a-badge a-badge--status-balance order-badge" title="Balance due">Due ${escapeHtml(formatOrderMoney(orderBalance(order)))}</span>`;
-}
-
-/* "Today", "Tomorrow", "In 3 days" for events inside the next week; "" otherwise. */
-function orderRelativeDay(iso) {
-  if (!iso) return "";
-  const today = ordersTodayIso();
-  if (iso === today) return "Today";
-  if (iso < today) return "";
-  const days = Math.round((new Date(iso + "T00:00:00") - new Date(today + "T00:00:00")) / 86400000);
-  if (days === 1) return "Tomorrow";
-  return days <= 6 ? `In ${days} days` : "";
-}
-
-/* ----- List states: loading, error, empty ----- */
-
-function renderOrderListLoading(listEl) {
-  const row = `<div class="order-row order-row-compact order-row-skeleton" aria-hidden="true">
-    <span class="a-skeleton order-skel-check"></span>
-    <span class="order-row-main"><span class="a-skeleton a-skeleton--line order-skel-name"></span><span class="a-skeleton a-skeleton--line order-skel-meta"></span></span>
-    <span class="order-row-pills"><span class="a-skeleton a-skeleton--pill"></span><span class="a-skeleton a-skeleton--pill"></span></span>
-    <span class="a-skeleton a-skeleton--line order-skel-total"></span>
-  </div>`;
-  listEl.innerHTML = `<div role="status"><span class="a-visually-hidden">Loading orders</span>${row.repeat(6)}</div>`;
-}
+/* ----- List ----- */
 
 function renderOrderListError(listEl, error) {
-  listEl.removeAttribute("aria-busy");
   ordersAllCache = [];
-  ordersVisibleCache = [];
-  const countEl = document.getElementById("ordersResultCount");
-  if (countEl) countEl.textContent = "";
-  const pagerEl = document.getElementById("ordersPager");
-  if (pagerEl) pagerEl.innerHTML = "";
+  document.getElementById("ordersPager").innerHTML = "";
   listEl.innerHTML = `<div class="a-panel-error" role="alert">
-    <p class="a-panel-error-title">Couldn't load orders</p>
-    <p class="a-panel-error-text">${escapeHtml((error && error.message) || String(error || "Something went wrong."))} Check your connection and try again.</p>
-    <button type="button" class="btn btn-outline btn-sm" data-orders-retry>Try again</button>
+    <p><strong>Couldn't load orders.</strong> ${escapeHtml((error && error.message) || String(error || "Something went wrong."))} Check your connection and try again.</p>
+    <button type="button" class="btn" data-orders-retry>Try again</button>
   </div>`;
-  syncOrderBulkSelectionUI([]);
 }
 
 async function runOrdersPageQuery() {
   try {
-    return await buildOrdersPageQuery();
+    return await fetchOrdersPage();
   } catch (err) {
     return { data: null, count: null, error: err };
   }
 }
 
-/* Puts every filter back to its default and reloads. Also used by the
-   "Clear filters" button in the no-matches state. */
-function clearAllOrderFilters() {
-  ordersStatusFilter = "all";
-  ordersPaymentFilter = "all";
-  ordersSearchQuery = "";
-  ordersUpcomingOnly = false;
-  ordersDateFrom = "";
-  ordersDateTo = "";
-  const setValue = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-  setValue("orderSearch", "");
-  setValue("orderDateFrom", "");
-  setValue("orderDateTo", "");
-  const upcoming = document.getElementById("orderUpcomingOnly");
-  if (upcoming) upcoming.checked = false;
-  const toEl = document.getElementById("orderDateTo");
-  if (toEl) toEl.removeAttribute("min");
-  const clearDates = document.getElementById("orderDateClear");
-  if (clearDates) clearDates.hidden = true;
-  setOrderChipActive("#ordersFilter", "status", "all");
-  setOrderChipActive("#ordersPaymentFilter", "payment", "all");
-  resetOrdersPagingAndRefresh();
+/* The "Paid" column: Yes, No, or how much of it has come in. */
+function orderPaidText(order) {
+  const paid = orderAmountNumber(order.amount_paid) || 0;
+  if (order.payment_status === "refunded") return "Refunded";
+  if (order.payment_status === "paid") return "Yes";
+  return paid > 0 ? `${formatOrderMoney(paid)} paid` : "No";
 }
 
-/* Marks one chip in a filter group active (class + aria-pressed). */
-function setOrderChipActive(groupSelector, dataKey, value) {
-  document.querySelectorAll(`${groupSelector} .orders-filter-btn`).forEach((b) => {
-    const on = b.dataset[dataKey] === value;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-pressed", String(on));
-  });
-}
-
-function orderListEmptyHtml() {
-  const hasSearchOrDates = orderSearchWords().length || ordersUpcomingOnly || ordersDateFrom || ordersDateTo || ordersPaymentFilter !== "all";
-  const icon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5l9-4.5 9 4.5v9l-9 4.5-9-4.5z"/><path d="M3 7.5l9 4.5 9-4.5M12 12v9"/></svg>`;
-  if (hasSearchOrDates) {
-    return `<div class="a-empty">${icon}
-      <p class="a-empty-title">No orders match</p>
-      <p class="a-empty-text">Nothing fits the current search and filters. Clear them to see every order again.</p>
-      <button type="button" class="btn btn-outline btn-sm" data-orders-clear-filters>Clear filters</button>
-    </div>`;
-  }
-  if (ordersStatusFilter !== "all") {
-    return `<div class="a-empty">${icon}
-      <p class="a-empty-title">No ${escapeHtml(orderStatusLabel(ordersStatusFilter).toLowerCase())} orders</p>
-      <p class="a-empty-text">No order is marked ${escapeHtml(orderStatusLabel(ordersStatusFilter).toLowerCase())} right now.</p>
-      <button type="button" class="btn btn-outline btn-sm" data-orders-clear-filters>Show all orders</button>
-    </div>`;
-  }
-  return `<div class="a-empty">${icon}
-    <p class="a-empty-title">No orders yet</p>
-    <p class="a-empty-text">Orders from checkout and the custom order form appear here as soon as a customer places one. You will see a notice when a new one arrives.</p>
-    <a class="btn btn-outline btn-sm" href="index.html" target="_blank" rel="noopener">View your site</a>
-  </div>`;
+function orderListEmptyText() {
+  if (orderSearchWords().length) return "No orders match that search.";
+  if (ordersShow === "open") return "No open orders. New ones appear here as soon as a customer places one.";
+  if (ordersShow === "all") return "No orders yet.";
+  return `No ${orderStatusLabel(ordersShow).toLowerCase()} orders.`;
 }
 
 function renderOrderList() {
   const listEl = document.getElementById("orderList");
-  // The legacy schema can't filter "upcoming" exactly in the query (free
-  // text dates), so finish the job here.
-  let visible = ordersAllCache;
-  if (ordersUpcomingOnly && !ordersSchemaV2) visible = visible.filter(isUpcomingOrder);
-  ordersVisibleCache = visible;
-
-  if (!visible.length) {
-    listEl.innerHTML = orderListEmptyHtml();
-    syncOrderBulkSelectionUI([]);
+  if (!ordersAllCache.length) {
+    listEl.innerHTML = `<p class="empty">${escapeHtml(orderListEmptyText())}</p>`;
     return;
   }
-
-  const today = ordersTodayIso();
-  listEl.innerHTML = visible.map((order) => {
-    const status = order.status || "new";
-    const id = escapeHtml(String(order.id));
-    const ref = orderRef(order);
-    const eventIso = orderEventIso(order);
-    const eventLabel = orderEventLabel(order);
-    const when = orderRelativeDay(eventIso);
-    const photos = orderAttachmentPaths(order).length;
-    const name = order.name || "(no name)";
-    const total = orderTotalLabel(order);
-    const past = Boolean(eventIso) && eventIso < today;
-    return `
-    <div class="order-row order-row-compact status-${escapeHtml(status)}${past ? " is-past" : ""}" data-id="${id}">
-      <label class="order-select-wrap"><input type="checkbox" class="order-select" data-select-id="${id}" aria-label="Select order from ${escapeHtml(order.name || "customer")}" ${selectedOrderIds.has(String(order.id)) ? "checked" : ""}/></label>
-      <button type="button" class="order-row-main" data-open-id="${id}" aria-label="Open order from ${escapeHtml(order.name || "customer")}">
-        <span class="order-row-line1">
-          <strong class="order-row-name" title="${escapeHtml(name)}">${escapeHtml(name)}</strong>
-          ${ref ? `<span class="order-row-ref">${escapeHtml(ref)}</span>` : ""}
-        </span>
-        <span class="order-row-line2">
-          <span class="order-row-event">${eventLabel ? escapeHtml(eventLabel) : "No event date"}${when ? ` <span class="order-row-when">${escapeHtml(when)}</span>` : ""}</span>
-          <span class="order-row-tags">
-            <span class="a-badge a-badge--xs a-badge--neutral a-badge--outline order-kind-tag">${escapeHtml(orderKindLabel(order.kind))}</span>
-            ${order.fulfillment === "pickup" ? `<span class="order-row-meta">Pick-up</span>` : ""}
-            ${photos ? `<span class="order-row-meta">${photos} photo${photos === 1 ? "" : "s"}</span>` : ""}
-          </span>
-        </span>
-      </button>
-      <span class="order-row-pills">${orderStatusPill(status)}${orderPaymentPill(order)}${orderBalancePill(order)}${window.AdminPayments ? window.AdminPayments.rowExtras(order) : ""}</span>
-      ${total ? `<span class="order-row-total" title="${escapeHtml(total)}">${escapeHtml(total)}</span>` : `<span class="order-row-total is-empty">No total yet</span>`}
-    </div>`;
-  }).join("");
-
-  listEl.querySelectorAll(".order-select").forEach((box) => {
-    box.addEventListener("change", () => {
-      if (box.checked) selectedOrderIds.add(box.dataset.selectId);
-      else selectedOrderIds.delete(box.dataset.selectId);
-      syncOrderBulkSelectionUI(ordersVisibleCache);
-    });
-  });
-  syncOrderBulkSelectionUI(visible);
+  listEl.innerHTML = `<table class="list orders-table">
+    <thead><tr><th>Event date</th><th>Name</th><th>Order</th><th>Total</th><th>Status</th><th>Paid</th></tr></thead>
+    <tbody>${ordersAllCache.map((order) => {
+      const status = order.status || "new";
+      const iso = orderEventIso(order);
+      const items = orderItemsText(order).replace(/\s*\n\s*/g, ", ") || orderKindLabel(order.kind);
+      return `<tr class="order-row status-${escapeHtml(status)}" data-id="${escapeHtml(String(order.id))}">
+        <td class="c-date">${escapeHtml(iso ? friendlyOrderDay(iso) : (String(order.event_date || "").trim() || "No date"))}</td>
+        <td class="c-name"><button type="button" class="link" data-open-id="${escapeHtml(String(order.id))}">${escapeHtml(order.name || "(no name)")}</button></td>
+        <td class="c-items">${escapeHtml(items)}</td>
+        <td class="c-total">${escapeHtml(orderTotalLabel(order))}</td>
+        <td class="c-status">${escapeHtml(orderStatusLabel(status))}</td>
+        <td class="c-paid">${ordersSchemaV2 === false ? "" : escapeHtml(orderPaidText(order))}</td>
+      </tr>`;
+    }).join("")}</tbody>
+  </table>`;
 }
 
 function renderOrdersPager() {
   const el = document.getElementById("ordersPager");
   if (!el) return;
-  const countEl = document.getElementById("ordersResultCount");
-  if (countEl) countEl.textContent = ordersTotalMatching ? `${ordersTotalMatching} order${ordersTotalMatching === 1 ? "" : "s"}` : "";
   const pages = Math.max(1, Math.ceil(ordersTotalMatching / ORDERS_PAGE_SIZE));
   if (ordersTotalMatching <= ORDERS_PAGE_SIZE && ordersPage === 0) {
     el.innerHTML = "";
@@ -736,9 +525,9 @@ function renderOrdersPager() {
   const from = ordersPage * ORDERS_PAGE_SIZE + 1;
   const to = Math.min(ordersTotalMatching, from + ORDERS_PAGE_SIZE - 1);
   el.innerHTML = `
-    <button type="button" class="orders-export-btn" data-page="prev" ${ordersPage === 0 ? "disabled" : ""}>&lsaquo; Newer</button>
+    <button type="button" class="btn" data-page="prev" ${ordersPage === 0 ? "disabled" : ""}>&lsaquo; Previous</button>
     <span class="orders-pager-info">${from}-${to} of ${ordersTotalMatching} · page ${ordersPage + 1} of ${pages}</span>
-    <button type="button" class="orders-export-btn" data-page="next" ${ordersPage >= pages - 1 ? "disabled" : ""}>Older &rsaquo;</button>`;
+    <button type="button" class="btn" data-page="next" ${ordersPage >= pages - 1 ? "disabled" : ""}>Next &rsaquo;</button>`;
 }
 
 function resetOrdersPagingAndRefresh() {
@@ -746,7 +535,7 @@ function resetOrdersPagingAndRefresh() {
   refreshOrderList({ skipCounts: true });
 }
 
-/* ----- Status & delete ----- */
+/* ----- Status ----- */
 
 async function handleOrderStatusChange(id, status) {
   const client = getSupabaseClient();
@@ -762,26 +551,6 @@ async function handleOrderStatusChange(id, status) {
     renderOrderDrawerHeader();
     loadOrderTimeline(orderDrawerOrder);
   }
-  return true;
-}
-
-async function handleDeleteOrder(id) {
-  const order = findLoadedOrder(id);
-  const photoCount = order ? orderAttachmentPaths(order).length : 0;
-  const photoNote = photoCount ? ` Its ${photoCount === 1 ? "photo" : `${photoCount} photos`} will be deleted too.` : "";
-  const who = order ? [orderRef(order), order.name].filter(Boolean).join(" - ") : "";
-  if (!(await adminConfirm({ title: who ? `Delete order ${who}?` : "Delete this order?", message: `${photoNote} This can't be undone.`.trim(), confirmLabel: "Delete order", danger: true }))) return false;
-  const client = getSupabaseClient();
-  const { data, error } = await mustAffect(client.from("orders").delete().eq("id", id));
-  if (error) {
-    adminToast("Couldn't delete: " + error.message, { kind: "error" });
-    return false;
-  }
-  selectedOrderIds.delete(String(id));
-  orderNoteDrafts.delete(String(id));
-  const photoProblem = await removeOrderPhotoFiles(data || []);
-  await refreshOrderList();
-  if (photoProblem) adminToast("The order was deleted, but " + photoProblem, { kind: "error", duration: 12000 });
   return true;
 }
 
@@ -834,7 +603,7 @@ function buildOrderAdminNotes(order) {
 
   const label = document.createElement("label");
   label.htmlFor = `orderAdminNotes-${id}`;
-  label.textContent = "Private notes (only admins see these)";
+  label.textContent = "Customers never see these";
 
   const textarea = document.createElement("textarea");
   textarea.id = `orderAdminNotes-${id}`;
@@ -847,7 +616,7 @@ function buildOrderAdminNotes(order) {
   actions.className = "order-admin-notes-actions";
   const saveBtn = document.createElement("button");
   saveBtn.type = "button";
-  saveBtn.className = "order-admin-notes-save";
+  saveBtn.className = "btn order-admin-notes-save";
   saveBtn.textContent = "Save note";
   const status = document.createElement("span");
   status.className = "form-status order-admin-notes-status";
@@ -870,7 +639,7 @@ function buildOrderAdminNotes(order) {
   return wrap;
 }
 
-/* ----- Timeline (order_events) ----- */
+/* ----- History (order_events) ----- */
 
 let orderEventsAvailable = null; // null unknown, then true/false
 
@@ -908,7 +677,7 @@ function describeOrderEvent(ev) {
       return `Payment: ${orderPaymentLabel(from)} → ${orderPaymentLabel(to)}`;
     case "amount_paid": return `Amount paid: ${formatOrderMoney(from) || ORDERS_CURRENCY + "0"} → ${formatOrderMoney(to) || ORDERS_CURRENCY + "0"}`;
     case "message": {
-      const label = window.AdminOrderMessages ? window.AdminOrderMessages.templateLabel(to) : to;
+      const label = to;
       const channel = { whatsapp: "WhatsApp", email: "email", copy: "copied to clipboard" }[from] || from;
       return `Message sent: ${label}${channel ? ` (${channel})` : ""}`;
     }
@@ -945,97 +714,32 @@ async function loadOrderTimeline(order) {
   el.innerHTML = `<ul class="order-timeline">${rows}${placed}</ul>`;
 }
 
-/* ----- Detail drawer ----- */
+/* ----- One order ----- */
 
-function ensureOrderDrawer() {
-  let wrap = document.getElementById("orderDrawer");
-  if (wrap) return wrap;
-  wrap = document.createElement("div");
-  wrap.id = "orderDrawer";
-  wrap.className = "order-drawer-wrap";
-  wrap.hidden = true;
-  wrap.innerHTML = `
-    <div class="order-drawer-scrim" data-close-order-drawer></div>
-    <aside class="order-drawer" role="dialog" aria-modal="true" aria-labelledby="orderDrawerTitle" tabindex="-1">
-      <div class="order-drawer-head" id="orderDrawerHead"></div>
-      <div class="order-drawer-body" id="orderDrawerBody"></div>
-      <div class="order-drawer-foot" id="orderDrawerFoot">
-        <button type="button" class="orders-export-btn" id="orderDrawerPrint">Print work order</button>
-        <button type="button" class="orders-export-btn" id="orderDrawerCustomer" hidden>View customer</button>
-        <button type="button" class="orders-export-btn order-drawer-foot-close" id="orderDrawerFootClose">Close</button>
-      </div>
-    </aside>`;
-  document.body.appendChild(wrap);
-  wrap.querySelector("[data-close-order-drawer]").addEventListener("click", () => closeOrderDrawer());
-  wrap.querySelector("#orderDrawerFootClose").addEventListener("click", () => closeOrderDrawer());
-  wrap.addEventListener("click", (e) => {
-    const retry = e.target.closest("[data-order-drawer-retry]");
-    if (retry) openOrderDrawer(retry.dataset.orderDrawerRetry, orderDrawerOpener);
-    const thumb = e.target.closest(".order-attachment[href]");
-    if (thumb) openOrderPhotoLightbox(e, thumb);
-  });
-  wrap.querySelector("#orderDrawerPrint").addEventListener("click", () => {
-    if (window.AdminOrderPrint && orderDrawerOrder) window.AdminOrderPrint.printOrder(orderDrawerOrder);
-  });
-  // Customers tab (js/admin-customers.js, loaded after this file): the button only
-  // shows when that tab exists. Close this panel first: both panels share a layer.
-  const customerBtn = wrap.querySelector("#orderDrawerCustomer");
-  customerBtn.hidden = typeof window.openCustomerForOrder !== "function";
-  customerBtn.addEventListener("click", async () => {
-    if (typeof window.openCustomerForOrder !== "function" || !orderDrawerOrder) return;
-    const id = orderDrawerOrder.id;
-    await closeOrderDrawer();
-    if (wrap.hidden) window.openCustomerForOrder(id);
-  });
-  // Another layer (confirm dialog, photo lightbox) is on top: leave keys to it.
-  const layerOnTop = () => Boolean(document.querySelector("#adminPhotoPreview.open, .aui-backdrop"));
-  document.addEventListener("keydown", (e) => {
-    if (wrap.hidden) return;
-    if (e.key === "Escape" && !layerOnTop()) { closeOrderDrawer(); return; }
-    // Keep Tab inside the drawer while it is open (it is a modal dialog).
-    if (e.key === "Tab" && !layerOnTop()) {
-      const drawer = wrap.querySelector(".order-drawer");
-      const items = Array.from(drawer.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'))
-        .filter((el) => el.getClientRects().length > 0);
-      if (!items.length) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (!drawer.contains(document.activeElement) || document.activeElement === drawer) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-      } else if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-  });
-  return wrap;
+function setOrderViewOpen(open) {
+  document.getElementById("ordersListView").hidden = open;
+  document.getElementById("orderDrawer").hidden = !open;
 }
 
-/* Opens the drawer for an order id (fetched fresh, so it also works for
-   orders from the calendar that aren't on the current list page). */
+/* Opens one order (fetched fresh, so it also works for an order that isn't
+   on the current list page). */
 async function openOrderDrawer(id, opener) {
-  const wrap = ensureOrderDrawer();
   if (orderDrawerDirty && orderDrawerOrder && String(orderDrawerOrder.id) !== String(id)
       && !(await adminConfirm({ title: "Discard unsaved changes?", message: "You have unsaved changes on the open order. Discard them and open another order?", confirmLabel: "Discard changes", danger: true }))) return;
-  orderDrawerOpener = opener || document.activeElement;
+  orderDrawerOpener = opener || null;
   orderDrawerDirty = false;
   const cached = findLoadedOrder(id);
   orderDrawerOrder = cached ? { ...cached } : { id, name: "Loading..." };
-  wrap.hidden = false;
-  document.body.classList.add("order-drawer-open");
+  setOrderViewOpen(true);
   renderOrderDrawer();
-  wrap.querySelector(".order-drawer").focus();
+  window.scrollTo(0, 0);
   const { data, error } = await getSupabaseClient().from("orders").select("*").eq("id", id).maybeSingle();
   if (!orderDrawerOrder || String(orderDrawerOrder.id) !== String(id)) return;
   if (error || !data) {
     if (!cached) {
       document.getElementById("orderDrawerBody").innerHTML = `<div class="a-panel-error" role="alert">
-        <p class="a-panel-error-title">${error ? "Couldn't load this order" : "This order no longer exists"}</p>
-        ${error ? `<p class="a-panel-error-text">${escapeHtml(error.message)}</p><button type="button" class="btn btn-outline btn-sm" data-order-drawer-retry="${escapeHtml(String(id))}">Try again</button>` : `<p class="a-panel-error-text">It may have been deleted from another device. Close this panel to go back to the list.</p>`}
+        <p>${error ? "Couldn't load this order: " + escapeHtml(error.message) : "This order no longer exists. It may have been deleted from another device."}</p>
+        ${error ? `<button type="button" class="btn" data-order-drawer-retry="${escapeHtml(String(id))}">Try again</button>` : ""}
       </div>`;
     }
     return;
@@ -1044,30 +748,26 @@ async function openOrderDrawer(id, opener) {
   if (!orderDrawerDirty) renderOrderDrawer();
 }
 
-/* async only for the unsaved-changes prompt: with force, or a clean drawer,
-   there is no await, so the drawer still closes synchronously. */
+/* async only for the unsaved-changes prompt: with force, or nothing to lose,
+   there is no await. */
 let orderDrawerClosePrompt = false;
 async function closeOrderDrawer(force) {
-  const wrap = document.getElementById("orderDrawer");
-  if (!wrap || wrap.hidden) return;
+  const view = document.getElementById("orderDrawer");
+  if (!view || view.hidden) return;
   if (!force && orderDrawerDirty) {
     if (orderDrawerClosePrompt) return; // a prompt is already open
     orderDrawerClosePrompt = true;
     let ok;
     try {
-      ok = await adminConfirm({ title: "Close without saving?", message: "Close without saving your changes to this order?", confirmLabel: "Close and discard", danger: true });
+      ok = await adminConfirm({ title: "Leave without saving?", message: "Leave this order without saving your changes?", confirmLabel: "Leave and discard", danger: true });
     } finally {
       orderDrawerClosePrompt = false;
     }
-    if (!ok || wrap.hidden) return;
+    if (!ok || view.hidden) return;
   }
-  wrap.hidden = true;
-  document.body.classList.remove("order-drawer-open");
+  setOrderViewOpen(false);
   orderDrawerOrder = null;
   orderDrawerDirty = false;
-  if (orderDrawerOpener && document.body.contains(orderDrawerOpener)) {
-    try { orderDrawerOpener.focus(); } catch (e) { /* ignore */ }
-  }
   orderDrawerOpener = null;
 }
 
@@ -1076,18 +776,9 @@ function renderOrderDrawerHeader() {
   const order = orderDrawerOrder;
   if (!head || !order) return;
   const ref = orderRef(order);
-  head.innerHTML = `
-    <div class="order-drawer-title-wrap">
-      <h2 id="orderDrawerTitle">${escapeHtml(order.name || "(no name)")}</h2>
-      <div class="order-drawer-sub">
-        ${ref ? `<span class="order-drawer-ref">${escapeHtml(ref)}</span>` : ""}
-        <span>${escapeHtml(orderKindLabel(order.kind))}</span>
-        ${order.created_at ? `<span>Placed ${escapeHtml(formatOrderDate(order.created_at))}</span>` : ""}
-      </div>
-      <div class="order-drawer-pills">${orderStatusPill(order.status || "new")}${orderPaymentPill(order)}${orderBalancePill(order)}</div>
-    </div>
-    <button type="button" class="icon-btn order-drawer-close" id="orderDrawerClose" aria-label="Close order"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`;
-  head.querySelector("#orderDrawerClose").addEventListener("click", () => closeOrderDrawer());
+  const meta = [ref, orderKindLabel(order.kind), order.created_at ? `Placed ${formatOrderDate(order.created_at)}` : ""].filter(Boolean);
+  head.innerHTML = `<h1 id="orderDrawerTitle">${escapeHtml(order.name || "(no name)")}</h1>
+    <p class="muted">${escapeHtml(meta.join(" \u00b7 "))}</p>`;
 }
 
 /* Opens a photo in the shared lightbox, stepping through the order's other
@@ -1104,17 +795,18 @@ function moneyInputValue(v) {
   return n === null ? "" : String(n);
 }
 
+/* A label and its value, as one row of the order. */
+function orderRow(label, html, id) {
+  return `<div class="field-row"${id ? ` id="${id}"` : ""}><h2>${label}</h2><div>${html}</div></div>`;
+}
+
 function renderOrderDrawer() {
   const order = orderDrawerOrder;
   const body = document.getElementById("orderDrawerBody");
   if (!order || !body) return;
   renderOrderDrawerHeader();
   if (order.name === "Loading..." && !order.created_at) {
-    body.innerHTML = `<div role="status"><span class="a-visually-hidden">Loading order</span>
-      <span class="a-skeleton a-skeleton--pill order-skel-status"></span>
-      <span class="a-skeleton a-skeleton--block"></span>
-      <span class="a-skeleton a-skeleton--block"></span>
-      <span class="a-skeleton a-skeleton--block"></span></div>`;
+    body.innerHTML = `<p role="status">Loading order...</p>`;
     return;
   }
   const id = String(order.id);
@@ -1128,161 +820,101 @@ function renderOrderDrawer() {
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}` : "";
 
   const itemsHtml = items.length ? `
-    <table class="order-items-table">
+    <table class="list order-items-table">
       <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Total</th></tr></thead>
       <tbody>${items.map((l) => {
         const variant = l.variant ? (typeof l.variant === "object" ? (l.variant.name || l.variant.label || "") : l.variant) : "";
         const addons = Array.isArray(l.addons) ? l.addons.filter(Boolean) : [];
         return `<tr>
           <td class="order-item-name">${escapeHtml(l.name || "Item")}
-            ${variant ? `<div class="order-item-sub">${escapeHtml(variant)}</div>` : ""}
-            ${addons.map((a) => `<div class="order-item-sub">+ ${escapeHtml(typeof a === "object" ? a.name || "" : a)}${typeof a === "object" && orderAmountNumber(a.price) ? ` (${escapeHtml(formatOrderMoney(a.price))})` : ""}</div>`).join("")}
+            ${variant ? `<div class="muted">${escapeHtml(variant)}</div>` : ""}
+            ${addons.map((a) => `<div class="muted">+ ${escapeHtml(typeof a === "object" ? a.name || "" : a)}${typeof a === "object" && orderAmountNumber(a.price) ? ` (${escapeHtml(formatOrderMoney(a.price))})` : ""}</div>`).join("")}
             ${window.AuraColours ? AuraColours.orderLineColoursHtml(l) : ""}
           </td>
-          <td class="num" data-label="Qty">${escapeHtml(String(l.qty || 1))}</td>
-          <td class="num" data-label="Price">${escapeHtml(formatOrderMoney(l.unit_price))}</td>
-          <td class="num" data-label="Total">${escapeHtml(formatOrderMoney(l.line_total))}</td>
+          <td class="num">${escapeHtml(String(l.qty || 1))}</td>
+          <td class="num">${escapeHtml(formatOrderMoney(l.unit_price))}</td>
+          <td class="num">${escapeHtml(formatOrderMoney(l.line_total))}</td>
         </tr>`;
       }).join("")}</tbody>
       ${orderTotalsFootHtml(order, total)}
     </table>`
-    : (orderSummaryBody(order) ? `<div class="order-field order-summary-text">${escapeHtml(orderSummaryBody(order))}</div>` : `<p class="field-note">No items listed.</p>`);
+    : `<p class="pre">${escapeHtml(orderSummaryBody(order) || "No items listed.")}</p>`;
 
-  const paymentHtml = v2 ? `
-    <section class="order-drawer-section" id="orderDrawerPayment">
-      <h3>Payment</h3>
-      ${order.kind === "custom" && order.total ? `<p class="field-note">Customer's budget: ${escapeHtml(order.total)}</p>` : ""}
-      <div class="order-money-grid">
-        <label>Total<span class="order-money-field"><span aria-hidden="true">${ORDERS_CURRENCY}</span><input type="number" inputmode="decimal" min="0" step="0.01" id="odTotal" value="${escapeHtml(moneyInputValue(order.total_amount))}" placeholder="Not set"/></span></label>
-        <label>Deposit<span class="order-money-field"><span aria-hidden="true">${ORDERS_CURRENCY}</span><input type="number" inputmode="decimal" min="0" step="0.01" id="odDeposit" value="${escapeHtml(moneyInputValue(order.deposit_amount))}" placeholder="None"/></span></label>
-        <label>Paid so far<span class="order-money-field"><span aria-hidden="true">${ORDERS_CURRENCY}</span><input type="number" inputmode="decimal" min="0" step="0.01" id="odPaid" value="${escapeHtml(moneyInputValue(order.amount_paid) || "0")}"/></span></label>
-        <div class="order-balance-box"><span>Balance due</span><strong id="odBalance"></strong></div>
+  const eventText = escapeHtml(orderEventLabel(order) || "No date given") + (order.fulfillment === "pickup" ? " (pick-up)" : "");
+  const eventHtml = v2 ? `<p>${eventText}</p>
+    <details class="fold">
+      <summary>Change date or pick-up</summary>
+      <div class="inline-fields">
+        <label>Date<input type="date" id="odEventOn" value="${escapeHtml(eventIso)}"/></label>
+        <label>Time<input type="text" id="odEventTime" maxlength="100" value="${escapeHtml(eventTime)}" placeholder="e.g. 14:00 or 2-4pm"/></label>
+        <label>Delivery or pick-up
+          <select id="odFulfillment">
+            <option value="delivery" ${order.fulfillment !== "pickup" ? "selected" : ""}>Delivery</option>
+            <option value="pickup" ${order.fulfillment === "pickup" ? "selected" : ""}>Pick-up</option>
+          </select>
+        </label>
+        <button type="button" class="btn" id="odSaveEvent">Save date</button>
       </div>
-      <label class="order-inline-field">Payment status
-        <select id="odPayStatus" class="order-status-select">
-          ${ORDER_PAYMENT_STATUSES.map((p) => `<option value="${p}" ${p === (order.payment_status || "unpaid") ? "selected" : ""}>${escapeHtml(orderPaymentLabel(p))}</option>`).join("")}
-        </select>
-      </label>
-      <p class="field-note">To log money as it arrives, use "Record payment" below. Use this form to correct the figures.</p>
-      <div class="order-drawer-actions">
-        <button type="button" class="btn btn-primary order-drawer-save" id="odSavePayment">Save payment</button>
-        <span class="form-status" id="odPaymentStatus" role="status" aria-live="polite"></span>
-      </div>
-    </section>` : `
-    <section class="order-drawer-section">
-      <h3>Total</h3>
-      <p>${escapeHtml(order.total || "Not given")}</p>
-      <p class="field-note">Tracking deposits and payments ${escapeHtml(ORDERS_V2_HINT)}.</p>
-    </section>`;
-
-  const eventHtml = v2 ? `
-    <div class="order-event-grid">
-      <label>Date<input type="date" id="odEventOn" value="${escapeHtml(eventIso)}"/></label>
-      <label>Time<input type="text" id="odEventTime" maxlength="100" value="${escapeHtml(eventTime)}" placeholder="e.g. 14:00 or 2-4pm"/></label>
-      <label>Fulfilment
-        <select id="odFulfillment" class="order-status-select">
-          <option value="delivery" ${order.fulfillment !== "pickup" ? "selected" : ""}>Delivery</option>
-          <option value="pickup" ${order.fulfillment === "pickup" ? "selected" : ""}>Pick-up</option>
-        </select>
-      </label>
-    </div>
-    ${order.event_date && order.event_date.slice(0, 10) !== eventIso ? `<p class="field-note">Customer wrote: ${escapeHtml(order.event_date)}</p>` : ""}
-    <div class="order-drawer-actions">
-      <button type="button" class="orders-export-btn" id="odSaveEvent">Save event details</button>
+      ${order.event_date && order.event_date.slice(0, 10) !== eventIso ? `<p class="muted">Customer wrote: ${escapeHtml(order.event_date)}</p>` : ""}
       <span class="form-status" id="odEventStatus" role="status" aria-live="polite"></span>
-    </div>`
-    : `<p>${escapeHtml(orderEventLabel(order) || "No date given")}</p>`;
+    </details>` : `<p>${eventText}</p>`;
 
-  body.innerHTML = `
-    <section class="order-drawer-section">
-      <h3>Status</h3>
-      <div class="order-status-chips" role="group" aria-label="Order status">
-        ${ORDER_STATUSES.map((s) => `<button type="button" class="orders-filter-btn ${s === status ? "active" : ""}" data-set-status="${s}" aria-pressed="${s === status}" ${s === "quoted" && ordersSchemaV2 === false ? "disabled title=\"Needs the orders v2 SQL\"" : ""}>${escapeHtml(orderStatusLabel(s))}</button>`).join("")}
+  const totalsHtml = v2 ? `
+    <details class="fold" id="orderTotalsFold" ${total === null ? "open" : ""}>
+      <summary>${total === null ? "Set the price" : "Change the price or deposit"}</summary>
+      <div class="inline-fields">
+        <label>Total (${ORDERS_CURRENCY})<input type="number" inputmode="decimal" min="0" step="0.01" id="odTotal" value="${escapeHtml(moneyInputValue(order.total_amount))}" placeholder="Not set"/></label>
+        <label>Deposit (${ORDERS_CURRENCY})<input type="number" inputmode="decimal" min="0" step="0.01" id="odDeposit" value="${escapeHtml(moneyInputValue(order.deposit_amount))}" placeholder="None"/></label>
+        <label class="check"><input type="checkbox" id="odRefunded" ${order.payment_status === "refunded" ? "checked" : ""}/> Refunded</label>
+        <button type="button" class="btn" id="odSavePayment">Save price</button>
       </div>
-    </section>
+      <span class="form-status" id="odPaymentStatus" role="status" aria-live="polite"></span>
+    </details>` : "";
 
-    <section class="order-drawer-section">
-      <h3>Contact</h3>
-      <div class="order-contact" id="orderDrawerContact">
-        ${order.phone ? `<a href="tel:${escapeHtml(order.phone)}">${escapeHtml(order.phone)}</a>` : ""}
-        ${order.email ? `<a href="mailto:${escapeHtml(order.email)}">${escapeHtml(order.email)}</a>` : ""}
-      </div>
-      ${order.address ? `<div class="order-field"><strong>Address:</strong> ${escapeHtml(order.address)}${mapsUrl ? ` <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer">Map</a>` : ""}</div>` : ""}
-      ${order.source ? `<div class="order-field"><strong>Came from:</strong> ${escapeHtml(order.source)}</div>` : ""}
-    </section>
+  const contact = (value, scheme) => value ? `<a href="${scheme}:${escapeHtml(value)}">${escapeHtml(value)}</a>` : `<span class="muted">Not given</span>`;
 
-    <section class="order-drawer-section">
-      <h3>Event</h3>
-      ${eventHtml}
-    </section>
-
-    <section class="order-drawer-section">
-      <h3>Items</h3>
-      ${itemsHtml}
-    </section>
-
-    ${paymentHtml}
-
-    ${v2 && window.AdminPayments ? `<section class="order-drawer-section" id="orderDrawerRecordPay"><h3>Record payment</h3></section>` : ""}
-
-    <section class="order-drawer-section" id="orderDrawerLink">
-      <h3>Customer link</h3>
-    </section>
-
-    <section class="order-drawer-section" id="orderDrawerMessages">
-      <h3>Send a message</h3>
-    </section>
-
-    ${order.colour_notes ? `<section class="order-drawer-section" id="orderDrawerColourNotes"><h3>Colour notes</h3><div class="order-field order-notes-text">${escapeHtml(order.colour_notes)}</div></section>` : ""}
-    ${order.notes ? `<section class="order-drawer-section"><h3>Customer notes</h3><div class="order-field order-notes-text">${escapeHtml(order.notes)}</div></section>` : ""}
-
-    <section class="order-drawer-section" id="orderDrawerPhotos" hidden><h3>Inspiration photos</h3></section>
-
-    <section class="order-drawer-section" id="orderDrawerNotes"></section>
-
-    <section class="order-drawer-section">
-      <h3>Timeline</h3>
-      <div id="orderDrawerTimeline" role="status"><span class="a-visually-hidden">Loading timeline</span><span class="a-skeleton a-skeleton--line order-skel-timeline"></span><span class="a-skeleton a-skeleton--line order-skel-timeline"></span></div>
-    </section>
-
-    <section class="order-drawer-section order-drawer-danger">
-      <h3>Delete order</h3>
-      <p class="field-note">Removes this order and its photos for good.</p>
-      <button type="button" class="danger delete-order-btn" id="odDelete">Delete order</button>
-    </section>`;
+  body.innerHTML = [
+    orderRow("Status", `<select id="odStatus" aria-label="Order status">${ORDER_STATUSES.map((s) => `<option value="${s}" ${s === status ? "selected" : ""} ${s === "quoted" && ordersSchemaV2 === false ? "disabled" : ""}>${escapeHtml(orderStatusLabel(s))}</option>`).join("")}</select>`),
+    orderRow("Event", eventHtml),
+    orderRow("Phone", `<span id="orderDrawerContact">${contact(order.phone, "tel")}</span>`),
+    orderRow("Email", contact(order.email, "mailto")),
+    orderRow("Address", order.address ? `${escapeHtml(order.address)}${mapsUrl ? ` <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer">Map</a>` : ""}` : `<span class="muted">Not given</span>`),
+    orderRow("Order", itemsHtml + (order.kind === "custom" && order.total ? `<p class="muted">Customer's budget: ${escapeHtml(order.total)}</p>` : "") + (v2 ? "" : `<p>${escapeHtml(order.total || "")}</p>`)),
+    order.colour_notes ? orderRow("Colour notes", `<p class="pre">${escapeHtml(order.colour_notes)}</p>`) : "",
+    orderRow("Customer notes", `<p class="pre">${escapeHtml(order.notes || "None")}</p>`),
+    `<div class="field-row" id="orderDrawerPhotos" hidden><h2>Photos</h2><div></div></div>`,
+    v2 && window.AdminPayments ? orderRow("Amount paid", `<div id="orderDrawerRecordPay"></div>${totalsHtml}`) : "",
+    orderRow("My notes", "", "orderDrawerNotes"),
+    orderRow("Order link", "", "orderDrawerLink"),
+    `<details class="fold" id="orderDrawerHistory"><summary>History</summary><div id="orderDrawerTimeline" role="status"></div></details>`
+  ].join("");
 
   // Customer text that lands in attributes/values goes through DOM APIs.
   const waLink = buildWhatsAppLink(order);
-  if (waLink) document.getElementById("orderDrawerContact").appendChild(waLink);
+  if (waLink) {
+    const holder = document.getElementById("orderDrawerContact");
+    holder.append(" ", waLink);
+  }
   const photos = buildOrderAttachments(order);
   if (photos) {
     const sec = document.getElementById("orderDrawerPhotos");
     sec.hidden = false;
-    sec.appendChild(photos);
+    sec.lastElementChild.appendChild(photos);
     loadOrderAttachmentThumbs(sec);
   }
-  document.getElementById("orderDrawerNotes").appendChild(buildOrderAdminNotes(order));
+  document.querySelector("#orderDrawerNotes > div").appendChild(buildOrderAdminNotes(order));
   buildOrderLinkSection(order);
-  const msgSec = document.getElementById("orderDrawerMessages");
-  if (window.AdminOrderMessages) window.AdminOrderMessages.buildPanel(msgSec, order);
-  else msgSec.hidden = true;
 
-  body.querySelectorAll("[data-set-status]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const next = btn.dataset.setStatus;
-      if (next === (orderDrawerOrder.status || "new")) return;
-      body.querySelectorAll("[data-set-status]").forEach((b) => { b.disabled = true; });
-      const ok = await handleOrderStatusChange(id, next);
-      body.querySelectorAll("[data-set-status]").forEach((b) => {
-        b.disabled = b.dataset.setStatus === "quoted" && ordersSchemaV2 === false;
-        const active = b.dataset.setStatus === (orderDrawerOrder ? orderDrawerOrder.status || "new" : "");
-        b.classList.toggle("active", ok ? active : b.classList.contains("active"));
-        b.setAttribute("aria-pressed", String(b.classList.contains("active")));
-      });
-    });
-  });
-  document.getElementById("odDelete").addEventListener("click", async () => {
-    if (await handleDeleteOrder(id)) closeOrderDrawer(true);
+  const statusSelect = document.getElementById("odStatus");
+  statusSelect.addEventListener("change", async () => {
+    const next = statusSelect.value;
+    const previous = (orderDrawerOrder && orderDrawerOrder.status) || "new";
+    if (next === previous) return;
+    statusSelect.disabled = true;
+    const ok = await handleOrderStatusChange(id, next);
+    statusSelect.disabled = false;
+    if (ok) adminToast(`Status saved: ${orderStatusLabel(next)}`, { kind: "success" });
+    else statusSelect.value = previous;
   });
   if (v2) wireOrderDrawerEditors(order);
   const recordSec = document.getElementById("orderDrawerRecordPay");
@@ -1307,7 +939,7 @@ function orderLinkIsOwner() {
 }
 
 function buildOrderLinkSection(order) {
-  const sec = document.getElementById("orderDrawerLink");
+  const sec = document.querySelector("#orderDrawerLink > div");
   if (!sec) return;
   sec.querySelectorAll(".order-link-body").forEach((el) => el.remove());
   const body = document.createElement("div");
@@ -1315,7 +947,7 @@ function buildOrderLinkSection(order) {
   sec.appendChild(body);
   const id = String(order.id);
   const owner = orderLinkIsOwner();
-  const button = (label, key, extra) => `<button type="button" class="orders-export-btn" data-link-action="${key}"${extra || ""}>${label}</button>`;
+  const button = (label, key, extra) => `<button type="button" class="btn" data-link-action="${key}"${extra || ""}>${label}</button>`;
 
   if (!("public_token" in order)) {
     body.innerHTML = `<p class="field-note">Customer links need the latest SQL: run supabase-migrations/100-order-link.sql, ${ORDERS_SQL_HINT}.</p>`;
@@ -1328,9 +960,9 @@ function buildOrderLinkSection(order) {
     body.innerHTML = `<p class="field-note">This link is revoked. The customer sees "We couldn't find that order".${owner ? "" : " Only an owner can restore it."}</p>
       <div class="order-msg-actions">${button("Restore link", "restore", owner ? "" : " disabled")}</div>`;
   } else {
-    body.innerHTML = `<div class="order-link-url" id="orderLinkUrl"></div>
+    body.innerHTML = `<div class="order-link-url muted" id="orderLinkUrl"></div>
       <div class="order-msg-actions" role="group" aria-label="Customer link">
-        ${button("Copy link", "copy")}${button("Open", "open")}${button("Revoke", "revoke", owner ? "" : ' disabled title="Only an owner can revoke a link"')}
+        ${button("Copy order link", "copy")}${button("Open", "open")}${button("Revoke", "revoke", owner ? "" : ' disabled title="Only an owner can revoke a link"')}
       </div>`;
     body.querySelector("#orderLinkUrl").textContent = adminOrderLinkUrl(order);
   }
@@ -1393,31 +1025,6 @@ async function handleOrderLinkAction(id, action, btn) {
   else renderOrderDrawer();
 }
 
-function updateDrawerBalance() {
-  const out = document.getElementById("odBalance");
-  if (!out) return;
-  const total = orderAmountNumber(document.getElementById("odTotal").value);
-  const paid = orderAmountNumber(document.getElementById("odPaid").value) || 0;
-  out.textContent = total === null ? "No total yet" : formatOrderMoney(Math.max(0, total - paid)) || ORDERS_CURRENCY + "0";
-}
-
-function wireOrderDrawerEditors(order) {
-  const id = String(order.id);
-  const markDirty = () => { orderDrawerDirty = true; };
-  ["odTotal", "odDeposit", "odPaid", "odPayStatus", "odEventOn", "odEventTime", "odFulfillment"].forEach((fid) => {
-    const el = document.getElementById(fid);
-    if (el) {
-      el.addEventListener("input", markDirty);
-      el.addEventListener("change", markDirty);
-    }
-  });
-  ["odTotal", "odPaid"].forEach((fid) => document.getElementById(fid).addEventListener("input", updateDrawerBalance));
-  updateDrawerBalance();
-
-  document.getElementById("odSavePayment").addEventListener("click", () => saveOrderPayment(id));
-  document.getElementById("odSaveEvent").addEventListener("click", () => saveOrderEventDetails(id));
-}
-
 function setDrawerStatus(elId, text, kind) {
   const el = document.getElementById(elId);
   if (!el) return;
@@ -1425,35 +1032,51 @@ function setDrawerStatus(elId, text, kind) {
   el.className = "form-status" + (kind ? " " + kind : "");
 }
 
+/* Price and deposit. What has been paid is never typed over here: it is
+   recorded (and undone) through js/admin-payments.js. */
+function wireOrderDrawerEditors(order) {
+  const id = String(order.id);
+  const markDirty = () => { orderDrawerDirty = true; };
+  ["odTotal", "odDeposit", "odRefunded", "odEventOn", "odEventTime", "odFulfillment"].forEach((fid) => {
+    const el = document.getElementById(fid);
+    if (el) {
+      el.addEventListener("input", markDirty);
+      el.addEventListener("change", markDirty);
+    }
+  });
+  const savePrice = document.getElementById("odSavePayment");
+  if (savePrice) savePrice.addEventListener("click", () => saveOrderPayment(id));
+  document.getElementById("odSaveEvent").addEventListener("click", () => saveOrderEventDetails(id));
+}
+
 async function saveOrderPayment(id) {
   const raw = (fid) => document.getElementById(fid).value.trim();
   const total = raw("odTotal") === "" ? null : orderAmountNumber(raw("odTotal"));
   const deposit = raw("odDeposit") === "" ? null : orderAmountNumber(raw("odDeposit"));
-  const paid = raw("odPaid") === "" ? 0 : orderAmountNumber(raw("odPaid"));
-  const payStatus = document.getElementById("odPayStatus").value;
-  const bad = [[raw("odTotal"), total], [raw("odDeposit"), deposit], [raw("odPaid"), paid]]
+  const bad = [[raw("odTotal"), total], [raw("odDeposit"), deposit]]
     .some(([text, n]) => text !== "" && (n === null || n < 0 || n >= 100000000));
   if (bad) return setDrawerStatus("odPaymentStatus", "Amounts must be numbers of 0 or more.", "error");
+  const refunded = document.getElementById("odRefunded").checked;
+  setDrawerStatus("odPaymentStatus", "Saving...", "");
+  // Paid / part paid follows from the new total and what is in the database now.
+  const fresh = await getSupabaseClient().from("orders").select("amount_paid").eq("id", id).maybeSingle();
+  if (fresh.error || !fresh.data) return setDrawerStatus("odPaymentStatus", "Couldn't save: " + (fresh.error ? fresh.error.message : "this order no longer exists."), "error");
+  const core = window.AdminPaymentsCore;
   const changes = {
     total_amount: total === null ? null : Math.round(total * 100) / 100,
     deposit_amount: deposit === null ? null : Math.round(deposit * 100) / 100,
-    amount_paid: Math.round(paid * 100) / 100,
-    payment_status: ORDER_PAYMENT_STATUSES.includes(payStatus) ? payStatus : "unpaid"
+    payment_status: refunded ? "refunded"
+      : core.paymentStatusFor(core.toCents(fresh.data.amount_paid) || 0, total === null ? null : core.toCents(total))
   };
-  const btn = document.getElementById("odSavePayment");
-  btn.disabled = true;
-  setDrawerStatus("odPaymentStatus", "Saving...", "");
   const { error } = await mustAffect(getSupabaseClient().from("orders").update(changes).eq("id", id));
-  if (document.getElementById("odSavePayment")) document.getElementById("odSavePayment").disabled = false;
   if (error) {
     const msg = isMissingColumnError(error) ? `Payments ${ORDERS_V2_HINT}.` : "Couldn't save: " + error.message;
     return setDrawerStatus("odPaymentStatus", msg, "error");
   }
   patchLoadedOrder(id, changes);
   orderDrawerDirty = false;
-  setDrawerStatus("odPaymentStatus", "Saved", "success");
-  renderOrderDrawerHeader();
-  if (orderDrawerOrder) loadOrderTimeline(orderDrawerOrder);
+  renderOrderDrawer();
+  adminToast("Price saved", { kind: "success" });
   refreshOrderList();
 }
 
@@ -1483,27 +1106,26 @@ async function saveOrderEventDetails(id) {
    the private 'order-uploads' Storage bucket (see js/order-uploads.js and
    the "Order photo uploads" section of supabase-setup.sql). Only the admin
    can read them, through short-lived signed URLs. */
+
+/* ----- Order photos (customer inspiration photos) -----
+   Custom orders can carry up to 3 photos in orders.attachments: paths in
+   the private 'order-uploads' Storage bucket (see js/order-uploads.js and
+   the "Order photo uploads" section of supabase-setup.sql). Only the admin
+   can read them, through short-lived signed URLs. */
 const ORDER_PHOTOS_BUCKET = "order-uploads";
+
 const ORDER_PHOTOS_SQL_HINT = "Photo uploads need the latest supabase-setup.sql";
+
 const ORDER_PHOTO_URL_TTL = 3600; // seconds
-const ORDER_PHOTO_PATH_RE = /^pending\/([0-9a-f-]{36})\/[0-9]\.(jpg|jpeg|png|webp)$/;
-const ORDER_PHOTO_FOLDER_RE = /^[0-9a-f-]{36}$/;
-const ORDER_PHOTO_CLEANUP_AGE_DAYS = 7;
+
 // path -> { url, expires } so re-renders don't re-sign.
 const orderPhotoUrlCache = new Map();
+
 // path -> error message for photos that couldn't be signed (e.g. missing).
 const orderPhotoUrlErrors = new Map();
-let orderPhotosSchemaChecked = false;
 
 function orderAttachmentPaths(order) {
   return Array.isArray(order && order.attachments) ? order.attachments.filter((p) => typeof p === "string" && p) : [];
-}
-
-function setOrderPhotoToolsStatus(message, kind) {
-  const el = document.getElementById("orderPhotoToolsStatus");
-  if (!el) return;
-  el.textContent = message || "";
-  el.className = "form-status" + (kind ? " " + kind : "");
 }
 
 // Built with DOM APIs; the thumbnails are filled in by
@@ -1612,354 +1234,12 @@ async function loadOrderAttachmentThumbs(root) {
   applyOrderAttachmentUrls(root);
 }
 
-/* Deletes the Storage files of orders that were just deleted. Skips any
-   path another loaded order still uses. Returns null on success, or a
-   sentence describing what went wrong. */
-async function removeOrderPhotoFiles(deletedOrders) {
-  const deletedIds = new Set(deletedOrders.map((o) => String(o.id)));
-  const stillUsed = new Set(ordersAllCache.filter((o) => !deletedIds.has(String(o.id))).flatMap(orderAttachmentPaths));
-  const paths = [...new Set(deletedOrders.flatMap(orderAttachmentPaths))].filter((p) => !stillUsed.has(p));
-  if (!paths.length) return null;
-  const leftoverNote = `"Clean up unused photos" can remove them after ${ORDER_PHOTO_CLEANUP_AGE_DAYS} days.`;
-  let data = null;
-  let error = null;
-  try {
-    ({ data, error } = await getSupabaseClient().storage.from(ORDER_PHOTOS_BUCKET).remove(paths));
-  } catch (err) {
-    error = err;
-  }
-  if (error) {
-    return `its ${paths.length === 1 ? "photo" : `${paths.length} photos`} couldn't be deleted (${error.message || error}). ${leftoverNote}`;
-  }
-  // Like mustAffect(): Storage reports success even when nothing was
-  // removed (login expired, file already gone), so count what came back.
-  const removed = new Set((data || []).map((o) => o.name));
-  const notRemoved = paths.filter((p) => !removed.has(p));
-  paths.forEach((p) => { if (removed.has(p)) orderPhotoUrlCache.delete(p); });
-  if (notRemoved.length) {
-    return `${notRemoved.length === 1 ? "1 photo wasn't" : `${notRemoved.length} photos weren't`} deleted (already gone, or your login may have expired). ${leftoverNote}`;
-  }
-  return null;
-}
-
-/* Shows the "needs the latest SQL" hint when orders has no attachments
-   column yet. Checked once per page load. */
-async function checkOrderPhotosSchema() {
-  if (orderPhotosSchemaChecked) return;
-  orderPhotosSchemaChecked = true;
-  let missing;
-  if (ordersAllCache.length) {
-    missing = !("attachments" in ordersAllCache[0]);
-  } else {
-    const { error } = await getSupabaseClient().from("orders").select("attachments").limit(1);
-    missing = isMissingColumnError(error, "attachments");
-  }
-  const btn = document.getElementById("cleanupOrderPhotosBtn");
-  if (missing) {
-    if (btn) btn.disabled = true;
-    setOrderPhotoToolsStatus(`${ORDER_PHOTOS_SQL_HINT}, ${ORDERS_SQL_HINT}.`, "");
-  }
-}
-
-// Every entry under `prefix` in the bucket, paging through list().
-async function listAllOrderPhotoEntries(prefix) {
-  const client = getSupabaseClient();
-  const pageSize = 100;
-  const all = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await client.storage.from(ORDER_PHOTOS_BUCKET).list(prefix, { limit: pageSize, offset, sortBy: { column: "name", order: "asc" } });
-    if (error) throw error;
-    all.push(...(data || []));
-    if (!data || data.length < pageSize) return all;
-  }
-}
-
-// Upload folders referenced by any order, fetched fresh and paged past
-// PostgREST's 1000-row cap. Throws on any error: "couldn't check" must
-// never be mistaken for "unused".
-async function fetchReferencedOrderPhotoFolders() {
-  const client = getSupabaseClient();
-  const folders = new Set();
-  const pageSize = 1000;
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await client.from("orders").select("id, attachments").order("id").range(from, from + pageSize - 1);
-    if (error) throw error;
-    (data || []).forEach((o) => orderAttachmentPaths(o).forEach((p) => {
-      const folder = p.split("/")[1];
-      if (folder) folders.add(folder);
-    }));
-    if (!data || data.length < pageSize) return folders;
-  }
-}
-
-/* pending/<folder>/ folders that no order references and whose newest
-   file is over ORDER_PHOTO_CLEANUP_AGE_DAYS old. A folder with any file
-   whose age can't be read is left alone. */
-async function findUnusedOrderPhotoFolders() {
-  const referenced = await fetchReferencedOrderPhotoFolders();
-  const cutoff = Date.now() - ORDER_PHOTO_CLEANUP_AGE_DAYS * 24 * 60 * 60 * 1000;
-  const entries = await listAllOrderPhotoEntries("pending");
-  const candidates = [];
-  for (const entry of entries) {
-    // Folders come back as entries without an id.
-    if (entry.id || !ORDER_PHOTO_FOLDER_RE.test(entry.name) || referenced.has(entry.name)) continue;
-    const files = (await listAllOrderPhotoEntries(`pending/${entry.name}`)).filter((f) => f.id);
-    if (!files.length) continue;
-    const times = files.map((f) => new Date(f.created_at || "").getTime());
-    if (times.some((t) => isNaN(t)) || Math.max(...times) >= cutoff) continue;
-    candidates.push({ folder: entry.name, paths: files.map((f) => `pending/${entry.name}/${f.name}`) });
-  }
-  return candidates;
-}
-
-async function handleCleanupOrderPhotos() {
-  const btn = document.getElementById("cleanupOrderPhotosBtn");
-  btn.disabled = true;
-  setOrderPhotoToolsStatus("Looking for unused photos...", "");
-  try {
-    let candidates;
-    try {
-      candidates = await findUnusedOrderPhotoFolders();
-    } catch (err) {
-      const message = isMissingColumnError(err, "attachments") || /bucket not found/i.test(err.message || "")
-        ? `${ORDER_PHOTOS_SQL_HINT}, ${ORDERS_SQL_HINT}.`
-        : `Couldn't check for unused photos (${err.message || err}), so nothing was deleted.`;
-      setOrderPhotoToolsStatus(message, "error");
-      return;
-    }
-    if (!candidates.length) {
-      setOrderPhotoToolsStatus(`No unused photos older than ${ORDER_PHOTO_CLEANUP_AGE_DAYS} days.`, "success");
-      return;
-    }
-    const fileCount = candidates.reduce((n, c) => n + c.paths.length, 0);
-    const summary = `${fileCount} photo${fileCount === 1 ? "" : "s"} from ${candidates.length} upload${candidates.length === 1 ? "" : "s"}`;
-    setOrderPhotoToolsStatus(`Found ${summary} that no order uses.`, "");
-    if (!(await adminConfirm({
-      title: `Permanently delete ${summary}?`,
-      message: `They were uploaded over ${ORDER_PHOTO_CLEANUP_AGE_DAYS} days ago and no order uses them (abandoned forms, or deleted orders). This can't be undone.`,
-      confirmLabel: "Delete photos",
-      danger: true,
-      requireText: fileCount >= 10 ? "DELETE" : undefined,
-    }))) {
-      setOrderPhotoToolsStatus("Nothing was deleted.", "");
-      return;
-    }
-
-    // Re-check right before deleting: an order may have started using one
-    // of these since the scan. If the check fails, delete nothing.
-    let referenced;
-    try {
-      referenced = await fetchReferencedOrderPhotoFolders();
-    } catch (err) {
-      setOrderPhotoToolsStatus(`Couldn't re-check whether these photos are in use (${err.message || err}), so nothing was deleted. Try again.`, "error");
-      return;
-    }
-    const paths = candidates.filter((c) => !referenced.has(c.folder)).flatMap((c) => c.paths);
-    const skipped = fileCount - paths.length;
-    const client = getSupabaseClient();
-    let deleted = 0;
-    const failures = [];
-    for (let i = 0; i < paths.length; i += 100) {
-      const batch = paths.slice(i, i + 100);
-      const { data, error } = await client.storage.from(ORDER_PHOTOS_BUCKET).remove(batch);
-      if (error) {
-        failures.push(`${batch.length} photo${batch.length === 1 ? "" : "s"}: ${error.message}`);
-        continue;
-      }
-      const removed = new Set((data || []).map((o) => o.name));
-      deleted += batch.filter((p) => removed.has(p)).length;
-      const notRemoved = batch.filter((p) => !removed.has(p)).length;
-      if (notRemoved) failures.push(`${notRemoved} photo${notRemoved === 1 ? "" : "s"} weren't deleted (already gone, or your login may have expired)`);
-    }
-    const parts = [`Deleted ${deleted} unused photo${deleted === 1 ? "" : "s"}.`];
-    if (skipped) parts.push(`${skipped} skipped because an order now uses them.`);
-    if (failures.length) parts.push("Problems: " + failures.join("; ") + ".");
-    setOrderPhotoToolsStatus(parts.join(" "), failures.length ? "error" : "success");
-    if (failures.length) await adminAlert("Some photos couldn't be deleted:\n" + failures.join("\n"), { title: "Some photos were not deleted" });
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-/* ----- Bulk selection ----- */
-
-/* Keeps the "select all on this page" checkbox and bulk action bar in sync
-   with selectedOrderIds (which can span pages). */
-function syncOrderBulkSelectionUI(visibleOrders) {
-  const selectAllBox = document.getElementById("orderSelectAll");
-  if (selectAllBox) {
-    const visibleIds = visibleOrders.map((o) => String(o.id));
-    const selectedVisibleCount = visibleIds.filter((id) => selectedOrderIds.has(id)).length;
-    selectAllBox.checked = visibleIds.length > 0 && selectedVisibleCount === visibleIds.length;
-    selectAllBox.indeterminate = selectedVisibleCount > 0 && selectedVisibleCount < visibleIds.length;
-  }
-
-  const bar = document.getElementById("orderBulkActionBar");
-  const count = selectedOrderIds.size;
-  bar.hidden = count === 0;
-  if (count > 0) {
-    document.getElementById("orderBulkSelectedCount").textContent = `${count} selected`;
-  }
-}
-
-function clearOrderSelection() {
-  selectedOrderIds.clear();
-  document.querySelectorAll("#orderList .order-select").forEach((box) => { box.checked = false; });
-  syncOrderBulkSelectionUI(ordersVisibleCache);
-}
-
-async function bulkUpdateOrderStatus(status) {
-  const ids = [...selectedOrderIds];
-  if (!ids.length) return;
-  const client = getSupabaseClient();
-  const bar = document.getElementById("orderBulkActionBar");
-  bar.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-  const { error } = await mustAffect(client.from("orders").update({ status }).in("id", ids));
-  bar.querySelectorAll("button").forEach((b) => { b.disabled = false; });
-  if (error) {
-    adminToast("Couldn't update: " + orderStatusErrorMessage(error, status), { kind: "error" });
-    return;
-  }
-  selectedOrderIds.clear();
-  await refreshOrderList();
-}
-
-async function bulkDeleteOrders() {
-  const ids = [...selectedOrderIds];
-  if (!ids.length) return;
-  const label = ids.length === 1 ? "this order" : `these ${ids.length} orders`;
-  if (!(await adminConfirm({
-    title: `Delete ${label}?`,
-    message: "Any inspiration photos on them will be deleted too. This can't be undone.",
-    confirmLabel: ids.length === 1 ? "Delete order" : `Delete ${ids.length} orders`,
-    danger: true,
-    requireText: ids.length >= 5 ? "DELETE" : undefined,
-  }))) return;
-  const client = getSupabaseClient();
-  const bar = document.getElementById("orderBulkActionBar");
-  bar.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-  const { data, error } = await mustAffect(client.from("orders").delete().in("id", ids));
-  if (error) {
-    bar.querySelectorAll("button").forEach((b) => { b.disabled = false; });
-    adminToast("Couldn't delete: " + error.message, { kind: "error" });
-    return;
-  }
-  const photoProblem = await removeOrderPhotoFiles(data || []);
-  bar.querySelectorAll("button").forEach((b) => { b.disabled = false; });
-  selectedOrderIds.clear();
-  if (orderDrawerOrder && ids.includes(String(orderDrawerOrder.id))) closeOrderDrawer(true);
-  await refreshOrderList();
-  if (photoProblem) adminToast(`The order${ids.length === 1 ? " was" : "s were"} deleted, but ` + photoProblem, { kind: "error", duration: 12000 });
-}
-
-/* ----- CSV export ----- */
-
-/* CSV field escaping per RFC 4180, plus a leading quote on anything that
-   a spreadsheet would run as a formula (order fields come straight from
-   the public forms). Values made only of digits/spaces/()+-. (phone
-   numbers, negative amounts) pass through untouched. */
-function csvEscapeField(value) {
-  let str = value === null || value === undefined ? "" : String(value);
-  if (/^[=+\-@\t\r]/.test(str) && !/^[+\-\d\s().]+$/.test(str)) str = "'" + str;
-  if (/[",\r\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
-/* Every order matching the current filters (status, payment, search,
-   upcoming, event date range) — not just the visible page — fetched 1000
-   at a time. */
-async function fetchAllMatchingOrders() {
-  const client = getSupabaseClient();
-  const all = [];
-  const pageSize = 1000;
-  for (let from = 0; from < 50000; from += pageSize) {
-    const q = applyOrderSort(applyOrderFilters(client.from("orders").select("*"))).range(from, from + pageSize - 1);
-    const { data, error } = await q;
-    if (error) throw error;
-    all.push(...(data || []));
-    if (!data || data.length < pageSize) break;
-  }
-  return ordersUpcomingOnly && !ordersSchemaV2 ? all.filter(isUpcomingOrder) : all;
-}
-
-async function exportOrdersCsv() {
-  const btn = document.getElementById("exportOrdersCsvBtn");
-  btn.disabled = true;
-  const label = btn.textContent;
-  btn.textContent = "Exporting...";
-  let rows;
-  try {
-    rows = await fetchAllMatchingOrders();
-  } catch (err) {
-    adminToast("Couldn't export: " + (err.message || err), { kind: "error" });
-    return;
-  } finally {
-    btn.disabled = false;
-    btn.textContent = label;
-  }
-  if (!rows.length) {
-    adminToast("No orders to export for the current filters.", { kind: "info" });
-    return;
-  }
-
-  const header = ["Placed", "Ref", "Kind", "Name", "Phone", "Email", "Address", "Event Date", "Event Time", "Fulfilment",
-    "Status", "Payment Status", "Total", "Total Amount", "Subtotal", "Delivery Fee", "Tax", "Delivery Area", "Deposit", "Amount Paid", "Balance Due", "Source",
-    "Items", "Colours", "Summary", "Notes", "Admin Notes"];
-  const lines = [header.map(csvEscapeField).join(",")];
-  rows.forEach((order) => {
-    const balance = orderBalance(order);
-    // Legacy orders (no breakdown) leave Subtotal / Delivery Fee / Tax blank.
-    const parts = window.AuraPricing ? window.AuraPricing.orderBreakdown(order) : { hasBreakdown: false };
-    lines.push([
-      order.created_at || "",
-      orderRef(order),
-      orderKindLabel(order.kind),
-      order.name || "",
-      order.phone || "",
-      order.email || "",
-      order.address || "",
-      orderEventIso(order) || order.event_date || "",
-      orderEventTime(order),
-      order.fulfillment || "",
-      order.status || "new",
-      order.payment_status || "",
-      order.total || "",
-      orderTotalAmount(order) === null ? "" : orderTotalAmount(order).toFixed(2),
-      parts.hasBreakdown ? parts.subtotal.toFixed(2) : "",
-      parts.hasBreakdown ? parts.deliveryFee.toFixed(2) : "",
-      parts.hasBreakdown ? parts.taxAmount.toFixed(2) : "",
-      parts.hasBreakdown ? (order.delivery_area || "") : "",
-      orderAmountNumber(order.deposit_amount) === null ? "" : orderAmountNumber(order.deposit_amount).toFixed(2),
-      orderAmountNumber(order.amount_paid) === null ? "" : orderAmountNumber(order.amount_paid).toFixed(2),
-      balance === null ? "" : balance.toFixed(2),
-      order.source || "",
-      orderItems(order).length ? orderItemsText(order) : "",
-      window.AuraColours ? AuraColours.orderColoursText(order) : "",
-      orderSummaryBody(order),
-      order.notes || "",
-      order.admin_notes || ""
-    ].map(csvEscapeField).join(","));
-  });
-
-  // Leading BOM so Excel detects UTF-8.
-  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  const range = ordersDateFrom || ordersDateTo ? `-${ordersDateFrom || "start"}-to-${ordersDateTo || "end"}` : "";
-  a.download = `orders-export${range}-${ordersTodayIso()}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-/* ----- Realtime ----- */
+/* ----- Live updates ----- */
 
 let ordersRealtimeChannel = null;
+
 let ordersRealtimeFailed = false;
+
 let ordersRealtimeTimer = null;
 
 /* Subscribes once to inserts/updates/deletes on orders. Realtime still
@@ -1971,13 +1251,11 @@ function startOrdersRealtime() {
   const client = getSupabaseClient();
   if (!client || typeof client.channel !== "function") return;
   try {
-    ordersLiveState = "connecting";
     ordersRealtimeChannel = client
       .channel("admin-orders-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, handleOrdersRealtimeChange)
       .subscribe((status) => {
         if (status === "SUBSCRIBED") {
-          ordersLiveState = "live";
           renderOrdersNotices();
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
           ordersRealtimeFailed = true;
@@ -1987,33 +1265,19 @@ function startOrdersRealtime() {
   } catch (err) {
     ordersRealtimeFailed = true;
     ordersRealtimeChannel = null;
-    ordersLiveState = "unavailable";
-  }
+    }
 }
 
-function stopOrdersRealtime(state) {
+function stopOrdersRealtime() {
   const client = getSupabaseClient();
   const channel = ordersRealtimeChannel;
   ordersRealtimeChannel = null;
-  ordersLiveState = state || "off";
   if (channel && client) {
     try { client.removeChannel(channel); } catch (e) { /* ignore */ }
   }
-  renderOrdersNotices();
 }
 
 function handleOrdersRealtimeChange(payload) {
-  if (payload && payload.eventType === "INSERT" && payload.new) {
-    ordersNewOrderNotices = [{ id: payload.new.id, name: payload.new.name }, ...ordersNewOrderNotices.filter((n) => n.id !== payload.new.id)].slice(0, 3);
-    renderOrdersNotices();
-    // js/admin-notifications.js (sound/title badge); its first call also
-    // switches off that file's polling fallback. It owns document.title.
-    try {
-      if (typeof window.onAdminNewOrder === "function") window.onAdminNewOrder(payload.new);
-    } catch (err) {
-      console.warn("[Orders] onAdminNewOrder failed", err);
-    }
-  }
   clearTimeout(ordersRealtimeTimer);
   ordersRealtimeTimer = setTimeout(async () => {
     await refreshOrderList();
@@ -2037,78 +1301,21 @@ function handleOrdersRealtimeChange(payload) {
   }, 700);
 }
 
-/* ----- View toggle (List | Calendar) ----- */
-
-let ordersView = "list";
-const ORDERS_VIEW_KEY = "admin-orders-view";
-
-function setOrdersView(view) {
-  ordersView = view === "calendar" ? "calendar" : "list";
-  try { localStorage.setItem(ORDERS_VIEW_KEY, ordersView); } catch (e) { /* not persisted */ }
-  document.querySelectorAll("#ordersViewToggle [data-orders-view]").forEach((b) => {
-    const active = b.dataset.ordersView === ordersView;
-    b.classList.toggle("active", active);
-    b.setAttribute("aria-pressed", String(active));
-  });
-  document.getElementById("ordersListView").hidden = ordersView !== "list";
-  const cal = document.getElementById("ordersCalendarView");
-  cal.hidden = ordersView !== "calendar";
-  if (ordersView === "calendar" && window.AdminOrderCalendar) window.AdminOrderCalendar.show(cal);
-}
-
-/* Sets the payment filter ('all' | 'balance_due' | 'unpaid' | 'deposit_paid'
-   | 'paid') and syncs the pills. Called by the Overview deep links; the
-   caller (the tab's onEnter) does the refresh, otherwise pass refresh=true. */
-window.setOrdersPaymentFilter = function (value, refresh) {
-  const v = ["all", "balance_due", "awaiting", "unpaid", "deposit_paid", "paid"].includes(value) ? value : "all";
-  ordersPaymentFilter = v;
-  setOrderChipActive("#ordersPaymentFilter", "payment", v);
-  if (refresh) resetOrdersPagingAndRefresh();
-};
-
-registerAdminTab("orders", { btnId: "tabOrdersBtn", panelId: "ordersPanel", onEnter: (params) => {
-  if (params) ordersPage = 0;
-  if (params && ordersView === "calendar" && (params.status || params.search != null || params.payment || params.orderId)) setOrdersView("list");
-  refreshOrderList({ skipCalendar: true });
-  if (params && params.orderId) openOrderDrawer(String(params.orderId));
-  if (ordersView === "calendar" && window.AdminOrderCalendar) {
-    detectOrdersSchema().then(() => window.AdminOrderCalendar.show(document.getElementById("ordersCalendarView")));
+registerAdminTab("orders", { panelId: "ordersPanel", onEnter: async (params) => {
+  if (params && params.orderId) {
+    await detectOrdersSchema();
+    openOrderDrawer(String(params.orderId));
+  } else {
+    await closeOrderDrawer();
   }
-  if (window.AdminOrderMessages) window.AdminOrderMessages.renderEditor(document.getElementById("orderMessageTemplates"));
+  refreshOrderList();
 } });
 
 registerAdminDirtyCheck(() => orderDrawerDirty || orderNoteDrafts.size > 0);
 
 onAdminInit((client) => {
-  try {
-    if (localStorage.getItem(ORDERS_VIEW_KEY) === "calendar") ordersView = "calendar";
-  } catch (e) { /* default list */ }
-  document.querySelectorAll("#ordersViewToggle [data-orders-view]").forEach((b) => {
-    b.addEventListener("click", () => setOrdersView(b.dataset.ordersView));
-  });
-  if (ordersView === "calendar") {
-    document.getElementById("ordersListView").hidden = true;
-    document.getElementById("ordersCalendarView").hidden = false;
-    document.querySelectorAll("#ordersViewToggle [data-orders-view]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.ordersView === "calendar");
-      b.setAttribute("aria-pressed", String(b.dataset.ordersView === "calendar"));
-    });
-  }
-
-  document.getElementById("ordersFilter").addEventListener("click", (e) => {
-    const btn = e.target.closest(".orders-filter-btn");
-    if (!btn) return;
-    ordersStatusFilter = btn.dataset.status;
-    // Scoped to #ordersFilter — the Analytics range buttons share the
-    // .orders-filter-btn class and would otherwise lose their highlight.
-    setOrderChipActive("#ordersFilter", "status", btn.dataset.status);
-    resetOrdersPagingAndRefresh();
-  });
-  document.getElementById("ordersPaymentFilter").addEventListener("click", (e) => {
-    const btn = e.target.closest(".orders-filter-btn");
-    if (!btn) return;
-    ordersPaymentFilter = btn.dataset.payment;
-    setOrderChipActive("#ordersPaymentFilter", "payment", btn.dataset.payment);
+  document.getElementById("orderShow").addEventListener("change", (e) => {
+    ordersShow = e.target.value;
     resetOrdersPagingAndRefresh();
   });
   let orderSearchDebounce = null;
@@ -2119,81 +1326,31 @@ onAdminInit((client) => {
       resetOrdersPagingAndRefresh();
     }, 300);
   });
-  document.getElementById("orderSort").addEventListener("change", (e) => {
-    ordersSortMode = e.target.value;
-    resetOrdersPagingAndRefresh();
-  });
-  document.getElementById("orderUpcomingOnly").addEventListener("change", (e) => {
-    ordersUpcomingOnly = e.target.checked;
-    resetOrdersPagingAndRefresh();
-  });
-  const fromEl = document.getElementById("orderDateFrom");
-  const toEl = document.getElementById("orderDateTo");
-  const clearDates = document.getElementById("orderDateClear");
-  const onDates = () => {
-    ordersDateFrom = /^\d{4}-\d{2}-\d{2}$/.test(fromEl.value) ? fromEl.value : "";
-    ordersDateTo = /^\d{4}-\d{2}-\d{2}$/.test(toEl.value) ? toEl.value : "";
-    if (ordersDateFrom) toEl.min = ordersDateFrom; else toEl.removeAttribute("min");
-    clearDates.hidden = !ordersDateFrom && !ordersDateTo;
-    resetOrdersPagingAndRefresh();
-  };
-  fromEl.addEventListener("change", onDates);
-  toEl.addEventListener("change", onDates);
-  clearDates.addEventListener("click", () => { fromEl.value = ""; toEl.value = ""; onDates(); });
-
   document.getElementById("orderList").addEventListener("click", (e) => {
-    const open = e.target.closest("[data-open-id]");
-    if (open) openOrderDrawer(open.dataset.openId, open);
-    if (e.target.closest("[data-orders-clear-filters]")) clearAllOrderFilters();
+    // Anywhere on the row opens the order; the name is the keyboard target.
+    const row = e.target.closest("tr[data-id]");
+    if (row) adminNavigate("orders", { orderId: row.dataset.id });
     if (e.target.closest("[data-orders-retry]")) refreshOrderList();
   });
   document.getElementById("ordersPager").addEventListener("click", (e) => {
     const btn = e.target.closest("[data-page]");
     if (!btn || btn.disabled) return;
     ordersPage = Math.max(0, ordersPage + (btn.dataset.page === "next" ? 1 : -1));
-    refreshOrderList({ skipCounts: true }).then(() => {
-      const list = document.getElementById("orderList");
-      if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: "start" });
-    });
+    refreshOrderList({ skipCounts: true }).then(() => window.scrollTo(0, 0));
   });
-  document.getElementById("ordersNotices").addEventListener("click", (e) => {
-    const open = e.target.closest("[data-notice-open]");
-    const dismiss = e.target.closest("[data-notice-dismiss]");
-    const id = open ? open.dataset.noticeOpen : dismiss ? dismiss.dataset.noticeDismiss : null;
-    if (!id) return;
-    ordersNewOrderNotices = ordersNewOrderNotices.filter((n) => String(n.id) !== id);
-    renderOrdersNotices();
-    if (open) openOrderDrawer(id);
-  });
-
-  document.getElementById("exportOrdersCsvBtn").addEventListener("click", exportOrdersCsv);
-  document.getElementById("orderSelectAll").addEventListener("change", (e) => {
-    document.querySelectorAll("#orderList .order-select").forEach((box) => {
-      box.checked = e.target.checked;
-      if (e.target.checked) selectedOrderIds.add(box.dataset.selectId);
-      else selectedOrderIds.delete(box.dataset.selectId);
-    });
-    syncOrderBulkSelectionUI(ordersVisibleCache);
-  });
-  document.getElementById("orderBulkContactedBtn").addEventListener("click", () => bulkUpdateOrderStatus("contacted"));
-  document.getElementById("orderBulkQuotedBtn").addEventListener("click", () => bulkUpdateOrderStatus("quoted"));
-  document.getElementById("orderBulkFulfilledBtn").addEventListener("click", () => bulkUpdateOrderStatus("fulfilled"));
-  document.getElementById("orderBulkCancelledBtn").addEventListener("click", () => bulkUpdateOrderStatus("cancelled"));
-  document.getElementById("orderBulkDeleteBtn").addEventListener("click", bulkDeleteOrders);
-  document.getElementById("orderBulkClearBtn").addEventListener("click", clearOrderSelection);
-  document.getElementById("cleanupOrderPhotosBtn").addEventListener("click", handleCleanupOrderPhotos);
-
-  const daySheetDate = document.getElementById("orderDaySheetDate");
-  daySheetDate.value = ordersTodayIso();
-  document.getElementById("orderDaySheetBtn").addEventListener("click", () => {
-    if (window.AdminOrderPrint) window.AdminOrderPrint.printDaySheet(daySheetDate.value || ordersTodayIso());
+  document.getElementById("orderBackBtn").addEventListener("click", () => adminNavigate("orders"));
+  document.getElementById("orderDrawer").addEventListener("click", (e) => {
+    const retry = e.target.closest("[data-order-drawer-retry]");
+    if (retry) openOrderDrawer(retry.dataset.orderDrawerRetry);
+    const thumb = e.target.closest(".order-attachment[href]");
+    if (thumb) openOrderPhotoLightbox(e, thumb);
   });
 
   // Stop listening when the session ends; the next login starts again.
   client.auth.onAuthStateChange((event) => {
     if (event === "SIGNED_OUT") {
       ordersRealtimeFailed = false;
-      stopOrdersRealtime("off");
+      stopOrdersRealtime();
       closeOrderDrawer(true);
     }
   });
